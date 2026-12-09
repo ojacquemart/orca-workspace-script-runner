@@ -1,0 +1,82 @@
+{
+  "manifestVersion": 2,
+  "id": "workspace-script-runner",
+  "name": "Workspace Script Runner",
+  "version": "0.1.0",
+  "description": "Find and run package.json scripts of the focused workspace, with monorepo support and package manager detection.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "scripts",
+        "title": "Workspace Scripts",
+        "icon": "play",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "defaultPackageManager",
+        "title": "Default package manager",
+        "description": "Used when no lock file or packageManager field is found.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "npm",
+          "yarn",
+          "pnpm",
+          "bun"
+        ],
+        "enumLabels": [
+          "Auto (npm)",
+          "npm",
+          "yarn",
+          "pnpm",
+          "bun"
+        ]
+      },
+      {
+        "key": "scanDepth",
+        "title": "Folder scan depth",
+        "description": "How many folder levels below the workspace root are searched for package.json (0 = root only).",
+        "type": "integer",
+        "default": 2,
+        "minimum": 0,
+        "maximum": 4
+      },
+      {
+        "key": "frequentlyRunCount",
+        "title": "Frequently run count",
+        "description": "Scripts shown in the Frequent tab, pinned ones excluded.",
+        "type": "integer",
+        "default": 5,
+        "minimum": 0,
+        "maximum": 20
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ]
+}
