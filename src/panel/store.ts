@@ -11,8 +11,10 @@ export type PanelState = {
   loading: boolean
   query: string
   tab: ViewTab
-  /** Project folders the person collapsed in the All tab. */
+  /** Groups the person opened or closed: each flips its default (JS projects open, Gradle modules closed). */
   collapsed: string[]
+  /** The Gradle node whose Run… box is open, or null. */
+  customFor: string | null
 }
 
 type Request = PluginBridgeApi['request']
@@ -27,7 +29,8 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     loading: true,
     query: '',
     tab: 'all',
-    collapsed: []
+    collapsed: [],
+    customFor: null
   }
 
   const patch = (next: Partial<PanelState>): void => {
@@ -48,7 +51,13 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
 
   const findProject = (path: string): ScriptProject | undefined => state.scan?.projects.find((p) => p.path === path)
 
-  const run = (projectPath: string, script: string): Promise<void> => {
+  const refresh = () =>
+    guard(async () => {
+      const [scan, runner] = await Promise.all([request('scripts.scan'), request('runner.state')])
+      return { scan, runner, loading: false }
+    })
+
+  const run = (projectPath: string, script: string, custom = false): Promise<void> => {
     const workspace = state.scan?.workspace
     const project = findProject(projectPath)
     if (!workspace || !project) return Promise.resolve()
@@ -59,7 +68,8 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
         projectName: project.name,
         packageManager: project.packageManager,
         script,
-        ...(project.gradle ? { gradle: project.gradle } : {})
+        ...(project.gradle ? { gradle: project.gradle } : {}),
+        ...(custom ? { custom: true } : {})
       })
     )
   }
@@ -68,11 +78,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
 
   return {
     get: (): PanelState => state,
-    refresh: () =>
-      guard(async () => {
-        const [scan, runner] = await Promise.all([request('scripts.scan'), request('runner.state')])
-        return { scan, runner, loading: false }
-      }),
+    refresh,
     run,
     /** Row click: focus the terminal of a running script, run an idle one. */
     activate: (key: string, projectPath: string, script: string) =>
@@ -88,7 +94,32 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     toggleProject: (path: string) =>
       patch({
         collapsed: state.collapsed.includes(path) ? state.collapsed.filter((p) => p !== path) : [...state.collapsed, path]
+      }),
+    /** Opens the Run… box of a Gradle node (null closes it). */
+    openCustom: (projectPath: string | null) => patch({ customFor: state.customFor === projectPath ? null : projectPath }),
+    /** Runs a typed command line in a Gradle node; the worker remembers it for that node. */
+    runCustom: async (projectPath: string, line: string): Promise<void> => {
+      const script = line.trim().replace(/\s+/g, ' ')
+      if (!script) return
+      patch({ customFor: null })
+      await run(projectPath, script, true)
+      await refresh()
+    },
+    removeCustom: async (projectPath: string, script: string): Promise<void> => {
+      await guard(async () => {
+        await request('custom.remove', { projectPath, script })
+        return {}
       })
+      await refresh()
+    },
+    /** Asks Gradle for a build's tasks again; the panel rescans now (Loading…) and when Gradle is done. */
+    refreshGradle: async (buildId: string): Promise<void> => {
+      await guard(async () => {
+        await request('gradle.refresh', { buildId })
+        return {}
+      })
+      await refresh()
+    }
   }
 }
 

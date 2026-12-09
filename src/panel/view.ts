@@ -1,14 +1,31 @@
-// Pure render functions: state in, HTML string out. Every value from package.json is escaped.
+// Pure render functions: state in, HTML string out. Every value from package.json and Gradle is escaped.
 import { rankFrequent, scriptKey } from '../core/runner-state'
-import type { RunEntry, ScriptInfo, ScriptProject } from '../core/types'
+import type { GradleBuildInfo, RunEntry, ScriptInfo, ScriptProject } from '../core/types'
 import { ICONS, PACKAGE_MANAGER_ICONS, type IconName } from './icons'
 import type { PanelState, ViewTab } from './store'
+
+/** A build with more modules than this starts collapsed. */
+const OPEN_BUILD_MAX_MODULES = 10
 
 const esc = (value: string): string =>
   value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch)
 
 const iconButton = (icon: IconName, action: string, label: string, data: string, extra = ''): string =>
   `<button class="c-row_btn ${extra}" data-action="${action}" ${data} title="${esc(label)}" aria-label="${esc(label)}">${ICONS[icon]}</button>`
+
+/** The grey text of a row: the command for package.json scripts, the task group for Gradle tasks. */
+const describe = (project: ScriptProject, script: ScriptInfo): string => {
+  if (project.packageManager !== 'gradle') return script.command
+  if (script.custom) return 'typed command'
+  const where = script.modules === undefined ? '' : script.modules === 0 ? 'root project' : script.modules === 1 ? '1 module' : `${script.modules} modules`
+  return [script.group, where].filter(Boolean).join(' · ')
+}
+
+const tooltip = (project: ScriptProject, script: ScriptInfo): string => {
+  const lines = [script.name, script.description, script.command]
+  if (project.gradle && !project.gradle.taskPrefix && !script.custom) lines.push('Runs in every module that has this task.')
+  return lines.filter(Boolean).join('\n')
+}
 
 type RowOptions = { project: ScriptProject; script: ScriptInfo; running: boolean; pinned: boolean; meta?: string }
 
@@ -22,14 +39,15 @@ const scriptRow = ({ project, script, running, pinned, meta }: RowOptions): stri
       iconButton('stop', 'stop', `Stop ${label}`, data)
     : iconButton('play', 'run', `Run ${label}`, data)
   const pinButton = iconButton('star', 'pin', pinned ? `Unpin ${label}` : `Pin ${label}`, `${data} data-pinned="${pinned}"`, pinned ? 'is-pinned' : '')
+  const forget = script.custom && !running ? iconButton('close', 'custom-remove', `Forget ${label}`, data) : ''
   return `
     <div class="c-row${running ? ' is-running' : ''}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
-      title="${esc(`${script.name}\n${script.command}`)}">
+      title="${esc(tooltip(project, script))}">
       <span class="c-row_icon">${running ? ICONS.pause : ICONS.play}</span>
       <span class="c-row_name">${esc(script.name)}</span>
-      <span class="c-row_desc">${esc(script.command)}</span>
+      <span class="c-row_desc">${esc(describe(project, script))}</span>
       ${meta ? `<span class="c-row_meta">${esc(meta)}</span>` : ''}
-      <span class="c-row_actions">${runControls}${pinButton}</span>
+      <span class="c-row_actions">${runControls}${forget}${pinButton}</span>
     </div>`
 }
 
@@ -38,7 +56,7 @@ const empty = (title: string, hint: string): string =>
 
 const matches = (needle: string, ...values: string[]): boolean => values.some((v) => v.toLowerCase().includes(needle))
 
-/** Projects with only the scripts that match the search (name, command or project). */
+/** Projects with only the scripts that match the search (name, command, task group or project). */
 export const filterProjects = (projects: readonly ScriptProject[], query: string): ScriptProject[] => {
   const needle = query.trim().toLowerCase()
   if (!needle) return [...projects]
@@ -47,41 +65,144 @@ export const filterProjects = (projects: readonly ScriptProject[], query: string
       ...project,
       scripts: matches(needle, project.name, project.relPath)
         ? project.scripts
-        : project.scripts.filter((s) => matches(needle, s.name, s.command))
+        : project.scripts.filter((s) => matches(needle, s.name, s.command, s.group ?? ''))
     }))
     .filter((project) => project.scripts.length > 0)
 }
 
-const allView = (state: PanelState, running: Set<string>, pins: Set<string>): string => {
-  const projects = filterProjects(state.scan?.projects ?? [], state.query)
-  if (projects.length === 0) {
-    return state.query ? empty('No matching scripts', 'Try another name or command.') : empty('No scripts found', 'No package.json with scripts in this workspace.')
+type Marks = { running: Set<string>; pins: Set<string> }
+
+const rows = (project: ScriptProject, marks: Marks): string =>
+  project.scripts
+    .map((script) => {
+      const key = scriptKey(project.path, script.name)
+      return scriptRow({ project, script, running: marks.running.has(key), pinned: marks.pins.has(key) })
+    })
+    .join('')
+
+/** Open unless the person flipped it; `defaultOpen` false for Gradle modules and big builds. */
+const isOpen = (state: PanelState, id: string, defaultOpen: boolean): boolean =>
+  state.query.trim() !== '' || defaultOpen !== state.collapsed.includes(id)
+
+const jsGroup = (state: PanelState, project: ScriptProject, marks: Marks): string => {
+  const open = isOpen(state, project.path, true)
+  return `
+    <section class="c-group${open ? ' is-open' : ''}">
+      <button class="c-group_head" data-action="toggle" data-project="${esc(project.path)}" aria-expanded="${open}" title="${esc(project.path)}">
+        <span class="c-group_chev">${ICONS.chevron}</span>
+        <span class="c-group_icon">${PACKAGE_MANAGER_ICONS[project.packageManager]}</span>
+        <span class="c-group_name">${esc(project.name)}</span>
+        <span class="c-group_desc">${esc(project.relPath === '.' ? project.packageManager : `${project.packageManager} · ${project.relPath}`)}</span>
+        <span class="c-group_count">${project.scripts.length}</span>
+      </button>
+      <div class="c-group_body">${open ? rows(project, marks) : ''}</div>
+    </section>`
+}
+
+const headButton = (icon: IconName, action: string, label: string, data: string): string =>
+  `<button class="c-row_btn" data-action="${action}" ${data} title="${esc(label)}" aria-label="${esc(label)}">${ICONS[icon]}</button>`
+
+/** The Run… box: any command line, run with the node's module prefix. */
+const customBox = (state: PanelState, project: ScriptProject): string =>
+  state.customFor === project.path
+    ? `<div class="c-custom"><input class="c-custom_input" data-project="${esc(project.path)}" type="text" spellcheck="false" autocomplete="off"
+        placeholder="${esc(project.gradle?.taskPrefix ? `Tasks for ${project.name}, e.g. clean build -x test` : 'Tasks, e.g. clean build -x test')}" aria-label="${esc(`Run a command in ${project.name}`)}" /></div>`
+    : ''
+
+const BUILD_STATUS: Record<GradleBuildInfo['tasks'], string> = {
+  files: 'tasks from build files',
+  loading: 'loading tasks…',
+  gradle: '',
+  error: 'task listing failed'
+}
+
+const buildStatus = (build: GradleBuildInfo): string => {
+  if (build.tasks === 'loading') {
+    return `<div class="c-build_status">Asking Gradle for every task… The tasks below come from the build files until it answers.</div>`
   }
-  const searching = state.query.trim() !== ''
-  return projects
-    .map((project) => {
-      const open = searching || !state.collapsed.includes(project.path)
-      const rows = open
-        ? project.scripts
-            .map((script) => {
-              const key = scriptKey(project.path, script.name)
-              return scriptRow({ project, script, running: running.has(key), pinned: pins.has(key) })
-            })
-            .join('')
-        : ''
+  if (build.error) {
+    return `<div class="c-build_status is-danger"><strong>Gradle could not list the tasks.</strong> ${build.listedAt ? 'Showing the last list.' : 'Showing tasks from the build files.'}<pre>${esc(build.error)}</pre></div>`
+  }
+  if (build.stale) return `<div class="c-build_status">The build files changed: tasks may be out of date. Click ↻ to ask Gradle again.</div>`
+  return ''
+}
+
+const gradleBuild = (state: PanelState, build: GradleBuildInfo, nodes: ScriptProject[], marks: Marks, searching: boolean): string => {
+  const [wide, ...modules] = nodes
+  if (!wide) return ''
+  const open = isOpen(state, wide.path, build.moduleCount <= OPEN_BUILD_MAX_MODULES)
+  const status = [build.relPath === '.' ? '' : build.relPath, build.wrapperDir ? '' : 'no wrapper', build.stale ? 'out of date' : BUILD_STATUS[build.tasks]]
+    .filter(Boolean)
+    .join(' · ')
+  const buildData = `data-build="${esc(build.id)}"`
+  const moduleHtml = modules
+    .map((module) => {
+      const moduleOpen = isOpen(state, module.path, false) || state.customFor === module.path
       return `
-        <section class="c-group${open ? ' is-open' : ''}">
-          <button class="c-group_head" data-action="toggle" data-project="${esc(project.path)}" aria-expanded="${open}" title="${esc(project.path)}">
+        <section class="c-group c-module${moduleOpen ? ' is-open' : ''}">
+          <div class="c-group_head" role="button" tabindex="0" data-action="toggle" data-project="${esc(module.path)}" aria-expanded="${moduleOpen}" title="${esc(module.relPath)}">
             <span class="c-group_chev">${ICONS.chevron}</span>
-            <span class="c-group_icon">${PACKAGE_MANAGER_ICONS[project.packageManager]}</span>
-            <span class="c-group_name">${esc(project.name)}</span>
-            <span class="c-group_desc">${esc(project.relPath === '.' ? project.packageManager : `${project.packageManager} · ${project.relPath}`)}</span>
-            <span class="c-group_count">${project.scripts.length}</span>
-          </button>
-          <div class="c-group_body">${rows}</div>
+            <span class="c-group_name">${esc(module.name)}</span>
+            <span class="c-group_desc">${esc(module.relPath)}</span>
+            <span class="c-group_actions">${headButton('terminal', 'custom-open', `Run a command in ${module.name}…`, `data-project="${esc(module.path)}"`)}</span>
+            <span class="c-group_count">${module.scripts.length}</span>
+          </div>
+          <div class="c-group_body">${moduleOpen ? customBox(state, module) + rows(module, marks) : ''}</div>
         </section>`
     })
     .join('')
+  const count = searching ? `${modules.length}/${build.moduleCount}` : String(build.moduleCount)
+  return `
+    <section class="c-group c-build${open ? ' is-open' : ''}">
+      <div class="c-group_head" role="button" tabindex="0" data-action="toggle" data-project="${esc(wide.path)}" aria-expanded="${open}" title="${esc(build.id)}">
+        <span class="c-group_chev">${ICONS.chevron}</span>
+        <span class="c-group_icon">${PACKAGE_MANAGER_ICONS.gradle}</span>
+        <span class="c-group_name">${esc(build.name)}</span>
+        <span class="c-group_desc">${esc(status || 'gradle')}</span>
+        <span class="c-group_actions">
+          ${headButton('terminal', 'custom-open', `Run a command in ${build.name}…`, `data-project="${esc(wide.path)}"`)}
+          ${build.tasks === 'loading' ? '' : headButton('refresh', 'gradle-refresh', 'Ask Gradle for every task again', buildData)}
+        </span>
+        <span class="c-group_count" title="${esc(`${build.moduleCount} modules`)}">${count}</span>
+      </div>
+      <div class="c-group_body">${open ? buildStatus(build) + customBox(state, wide) + rows(wide, marks) + moduleHtml : ''}</div>
+    </section>`
+}
+
+const allView = (state: PanelState, marks: Marks): string => {
+  const scan = state.scan
+  const searching = state.query.trim() !== ''
+  const projects = filterProjects(scan?.projects ?? [], state.query)
+  const items: { relPath: string; html: string }[] = projects
+    .filter((project) => !project.gradle)
+    .map((project) => ({ relPath: project.relPath, html: jsGroup(state, project, marks) }))
+  for (const build of scan?.builds ?? []) {
+    const nodes = projects.filter((project) => project.gradle?.buildId === build.id)
+    const wide = nodes.find((node) => node.gradle?.taskPrefix === '')
+    if (searching && nodes.length === 0) continue
+    // Keep the build header while searching even when only modules match.
+    const all = scan?.projects.find((project) => project.gradle?.buildId === build.id && project.gradle.taskPrefix === '')
+    const head = wide ?? (all ? { ...all, scripts: [] } : undefined)
+    if (!head) continue
+    items.push({ relPath: build.relPath, html: gradleBuild(state, build, [head, ...nodes.filter((node) => node !== wide)], marks, searching) })
+  }
+  if (items.length === 0) {
+    return state.query
+      ? empty('No matching scripts', 'Try another name, command or task group.')
+      : empty('No scripts found', 'No package.json with scripts and no Gradle build in this workspace.')
+  }
+  const rank = (relPath: string): number => (relPath === '.' ? 0 : 1)
+  return items
+    .sort((a, b) => rank(a.relPath) - rank(b.relPath) || a.relPath.localeCompare(b.relPath))
+    .map((item) => item.html)
+    .join('')
+}
+
+/** Where a script lives, for the flat Frequent and Running lists. */
+const placeOf = (state: PanelState, project: ScriptProject): string => {
+  if (!project.gradle) return project.name
+  const build = state.scan?.builds.find((b) => b.id === project.gradle?.buildId)
+  return project.gradle.taskPrefix ? `${build?.name ?? 'gradle'} ${project.name}` : project.name
 }
 
 const frequentView = (state: PanelState, running: Set<string>): string => {
@@ -90,15 +211,17 @@ const frequentView = (state: PanelState, running: Set<string>): string => {
   const rows = rankFrequent(projects, state.runner.usage, state.runner.pins, scan?.frequentLimit ?? 5)
   if (rows.length === 0) return empty('Nothing here yet', 'Run or pin scripts and they show up here.')
   const list = rows
-    .map((row) =>
-      scriptRow({
+    .map((row) => {
+      const script = row.project.scripts.find((s) => s.name === row.script) ?? { name: row.script, command: row.command }
+      const place = placeOf(state, row.project)
+      return scriptRow({
         project: row.project,
-        script: { name: row.script, command: row.command },
+        script,
         running: running.has(row.key),
         pinned: row.pinned,
-        meta: row.count > 0 ? `${row.project.name} · ×${row.count}` : row.project.name
+        meta: row.count > 0 ? `${place} · ×${row.count}` : place
       })
-    )
+    })
     .join('')
   return `<div class="c-flat">${list}</div>
     <div class="c-footer"><button class="c-link_btn" data-action="clear-usage">Reset run counts</button></div>`
@@ -114,8 +237,8 @@ const runningView = (runs: readonly RunEntry[], state: PanelState): string => {
   return `<div class="c-flat">${runs
     .map((run) => {
       const project = projectOf(run)
-      const command = project.scripts.find((s) => s.name === run.script)?.command ?? run.command
-      return scriptRow({ project, script: { name: run.script, command }, running: true, pinned: pins.has(run.key), meta: run.projectName })
+      const script = project.scripts.find((s) => s.name === run.script) ?? { name: run.script, command: run.command }
+      return scriptRow({ project, script, running: true, pinned: pins.has(run.key), meta: placeOf(state, project) })
     })
     .join('')}</div>`
 }
@@ -143,6 +266,6 @@ export const renderBody = (state: PanelState): string => {
   const running = new Set(state.runner.runs.map((r) => r.key))
   const pins = new Set(state.runner.pins)
   const body =
-    state.tab === 'all' ? allView(state, running, pins) : state.tab === 'frequent' ? frequentView(state, running) : runningView(state.runner.runs, state)
+    state.tab === 'all' ? allView(state, { running, pins }) : state.tab === 'frequent' ? frequentView(state, running) : runningView(state.runner.runs, state)
   return notice + body
 }

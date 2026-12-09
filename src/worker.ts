@@ -1,20 +1,48 @@
 // The plugin's worker: scans the focused workspace and drives the terminals that run scripts.
-// Runs, usage counts and pins live in orca.storage, so a worker restart keeps them.
+// Runs, usage counts, pins, typed Gradle commands and Gradle task lists live in orca.storage,
+// so a worker restart keeps them.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { buildInfo, buildNodes, findGradleBuilds, gradleArgs, parseTasksOutput, type GradleBuildDef, type ModuleTasks } from './core/gradle'
+import { fingerprint, isDirectory, isWindows, runGradle } from './core/gradle-runner'
 import { nodeFs } from './core/node-fs'
-import { buildGradleCommand, buildTerminalCommand, isPackageManager, isShellSyntax } from './core/package-manager'
+import {
+  buildGradleCommand,
+  buildTerminalCommand,
+  gradleLabel,
+  gradleProgram,
+  gradleTasksCommand,
+  isPackageManager,
+  isShellSyntax,
+  type GradleProgram
+} from './core/package-manager'
 import { recordUsage, scriptKey, togglePin } from './core/runner-state'
 import { scanProjects } from './core/scanner'
-import type { RunEntry, RunnerState, ScanResult, UsageEntry, WorkspaceInfo } from './core/types'
+import type { GradleBuildInfo, RunEntry, RunnerState, ScanResult, ScriptProject, UsageEntry, WorkspaceInfo } from './core/types'
 
-const STORE = { runs: 'runs', usage: 'usage', pins: 'pins' } as const
+const STORE = { runs: 'runs', usage: 'usage', pins: 'pins', custom: 'customCommands' } as const
+const tasksKey = (buildId: string): string => `gradleTasks:${buildId}`
+
+/** Gradle is stopped when listing tasks takes longer than this. */
+const LIST_TIMEOUT_MS = 5 * 60 * 1000
+
+/** What Gradle last listed for a build, saved per build. `tasks` survives a later failed refresh. */
+type TaskCache = { fingerprint: string; listedAt: number; tasks: ModuleTasks | null; error: string | null }
+
+type CustomCommands = Record<string, string[]>
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback
 
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+
 const readList = async <T>(orca: OrcaWorkerApi, key: string): Promise<T[]> => {
   const value = await orca.storage.get(key)
   return Array.isArray(value) ? (value as T[]) : []
+}
+
+const readCustom = async (orca: OrcaWorkerApi): Promise<CustomCommands> => {
+  const value = await orca.storage.get(STORE.custom)
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as CustomCommands) : {}
 }
 
 const readSettings = async (orca: OrcaWorkerApi) => {
@@ -24,10 +52,15 @@ const readSettings = async (orca: OrcaWorkerApi) => {
     fallback: isPackageManager(fallback) ? fallback : 'npm',
     shell: isShellSyntax(settings.shellSyntax) ? settings.shellSyntax : 'posix',
     gradle: settings.scanGradle !== false,
+    distribution: settings.gradleDistribution === 'local' ? 'local' : 'wrapper',
+    localGradle: text(settings.gradleLocalPath).trim(),
+    extraArgs: text(settings.gradleArgs).trim(),
     depth: clampInt(settings.scanDepth, 0, 4, 2),
     frequentLimit: clampInt(settings.frequentlyRunCount, 0, 20, 5)
   } as const
 }
+
+type Settings = Awaited<ReturnType<typeof readSettings>>
 
 type Resolved = { workspace: WorkspaceInfo | null; notice: string | null }
 
@@ -41,7 +74,7 @@ const resolveWorkspace = async (orca: OrcaWorkerApi): Promise<Resolved> => {
   const idPath = id.includes('::') ? id.slice(id.indexOf('::') + 2) : null
   const row = workspaces.find((item) => item.id === id) ?? workspaces.find((item) => item.path === idPath)
   if (!row) return { workspace: null, notice: 'Could not find the focused workspace folder.' }
-  const workspace = { id, name: context.displayName || row.name, path: row.path }
+  const workspace = { id, name: context.displayName || row.name, path: row.path.replace(/\\/g, '/') }
   if (row.hostId && row.hostId !== 'local') {
     return { workspace, notice: 'Remote (SSH) workspaces are not supported yet.' }
   }
@@ -123,38 +156,122 @@ const removeRun = async (orca: OrcaWorkerApi, key: string): Promise<void> => {
 }
 
 const activate = (orca: OrcaWorkerApi): void => {
+  /** Builds of the last scan, by id, so runs and refreshes find their folder and wrapper. */
+  const builds = new Map<string, GradleBuildDef>()
+  /** Builds whose tasks Gradle is listing right now. */
+  const listing = new Map<string, Promise<void>>()
+
+  const programFor = (build: GradleBuildDef, settings: Settings): GradleProgram =>
+    gradleProgram(build.wrapperDir, settings.distribution, settings.localGradle, settings.localGradle !== '' && isDirectory(settings.localGradle))
+
+  /** Task lists by build, read from storage once: a big build's list is close to a megabyte. */
+  const caches = new Map<string, TaskCache | null>()
+
+  const readCache = async (buildId: string): Promise<TaskCache | null> => {
+    if (caches.has(buildId)) return caches.get(buildId) ?? null
+    const value = await orca.storage.get(tasksKey(buildId))
+    const cache = value && typeof value === 'object' ? (value as TaskCache) : null
+    caches.set(buildId, cache)
+    return cache
+  }
+
+  const writeCache = async (buildId: string, cache: TaskCache): Promise<void> => {
+    caches.set(buildId, cache)
+    await orca.storage.set(tasksKey(buildId), cache)
+  }
+
+  /** Asks Gradle for every task of the build in the background; panels hear `gradle.changed` when done. */
+  const listTasks = (build: GradleBuildDef, settings: Settings): void => {
+    if (listing.has(build.dir)) return
+    const job = (async () => {
+      const stamp = fingerprint(build.watchFiles)
+      const command = gradleTasksCommand(programFor(build, settings), isWindows(), settings.extraArgs)
+      orca.log(`listing Gradle tasks in ${build.dir}: ${command}`)
+      const result = await runGradle(command, build.dir, LIST_TIMEOUT_MS)
+      const tasks = result.ok ? parseTasksOutput(result.stdout) : null
+      const found = tasks !== null && Object.keys(tasks).length > 0
+      const previous = await readCache(build.dir)
+      const cache: TaskCache = found
+        ? { fingerprint: stamp, listedAt: Date.now(), tasks, error: null }
+        : {
+            fingerprint: previous?.fingerprint ?? stamp,
+            listedAt: previous?.listedAt ?? Date.now(),
+            tasks: previous?.tasks ?? null,
+            error: result.ok ? 'Gradle listed no tasks.' : result.message
+          }
+      await writeCache(build.dir, cache)
+      orca.log(found ? `listed Gradle tasks of ${build.name}` : `listing Gradle tasks of ${build.name} failed: ${cache.error}`)
+    })()
+      .catch((error) => orca.log(`listing Gradle tasks failed: ${String(error)}`))
+      .finally(() => {
+        listing.delete(build.dir)
+        orca.panels.post('gradle.changed', { buildId: build.dir })
+      })
+    listing.set(build.dir, job)
+  }
+
+  /** The Gradle nodes and build summaries of the workspace; starts the first listing of new builds. */
+  const scanGradle = async (root: string, settings: Settings): Promise<{ projects: ScriptProject[]; builds: GradleBuildInfo[] }> => {
+    if (!settings.gradle) return { projects: [], builds: [] }
+    const custom = await readCustom(orca)
+    const projects: ScriptProject[] = []
+    const infos: GradleBuildInfo[] = []
+    for (const build of findGradleBuilds(nodeFs, root, settings.depth)) {
+      builds.set(build.dir, build)
+      const cache = await readCache(build.dir)
+      if (!cache && !listing.has(build.dir)) listTasks(build, settings)
+      const loading = listing.has(build.dir)
+      const source = loading ? 'loading' : cache?.error ? 'error' : cache?.tasks ? 'gradle' : 'files'
+      projects.push(...buildNodes(build, cache?.tasks ?? build.fileTasks, gradleLabel(programFor(build, settings)), custom))
+      infos.push(
+        buildInfo(build, {
+          tasks: source,
+          stale: Boolean(cache?.tasks) && cache?.fingerprint !== fingerprint(build.watchFiles),
+          error: cache?.error ?? null,
+          listedAt: cache?.tasks ? cache.listedAt : null
+        })
+      )
+    }
+    return { projects, builds: infos }
+  }
+
   orca.panels.handle('scripts.scan', async (): Promise<ScanResult> => {
     const settings = await readSettings(orca)
     const { workspace, notice } = await resolveWorkspace(orca)
-    const projects =
-      workspace && !notice ? scanProjects(nodeFs, workspace.path, { depth: settings.depth, fallback: settings.fallback, gradle: settings.gradle }) : []
-    return { workspace, projects, notice, frequentLimit: settings.frequentLimit }
+    if (!workspace || notice) return { workspace, projects: [], builds: [], notice, frequentLimit: settings.frequentLimit }
+    const js = scanProjects(nodeFs, workspace.path, { depth: settings.depth, fallback: settings.fallback })
+    const gradle = await scanGradle(workspace.path, settings)
+    return { workspace, projects: [...js, ...gradle.projects], builds: gradle.builds, notice: null, frequentLimit: settings.frequentLimit }
   })
 
   orca.panels.handle('runner.state', () => readState(orca))
 
   orca.panels.handle('script.run', async (input) => {
-    const key = scriptKey(input.projectPath, input.script)
+    const script = input.script.trim()
+    if (!script) return publish(orca)
+    const key = scriptKey(input.projectPath, script)
     const running = await findRun(orca, key)
     if (running) {
       await focusQuietly(orca, running.terminalId)
       return publish(orca)
     }
-    const { shell } = await readSettings(orca)
-    const command = input.gradle
-      ? buildGradleCommand(input.gradle, input.script, shell)
-      : input.packageManager === 'gradle'
-        ? null
-        : buildTerminalCommand(input.projectPath, input.packageManager, input.script, shell)
-    if (!command) throw new Error(`No Gradle build found for ${input.projectName}.`)
-    await startRun(orca, {
-      key,
-      workspaceId: input.workspaceId,
-      projectPath: input.projectPath,
-      projectName: input.projectName,
-      script: input.script,
-      command
-    })
+    const settings = await readSettings(orca)
+    let command: string
+    if (input.gradle) {
+      const build = builds.get(input.gradle.buildId)
+      if (!build) throw new Error('This Gradle build is no longer in the workspace. Refresh the panel.')
+      command = buildGradleCommand(build.dir, programFor(build, settings), gradleArgs(input.gradle.taskPrefix, script), settings.shell, settings.extraArgs)
+      if (input.custom) {
+        const custom = await readCustom(orca)
+        const list = custom[input.projectPath] ?? []
+        if (!list.includes(script)) await orca.storage.set(STORE.custom, { ...custom, [input.projectPath]: [...list, script] })
+      }
+    } else if (input.packageManager === 'gradle') {
+      throw new Error(`No Gradle build found for ${input.projectName}.`)
+    } else {
+      command = buildTerminalCommand(input.projectPath, input.packageManager, script, settings.shell)
+    }
+    await startRun(orca, { key, workspaceId: input.workspaceId, projectPath: input.projectPath, projectName: input.projectName, script, command })
     return publish(orca)
   })
 
@@ -188,6 +305,23 @@ const activate = (orca: OrcaWorkerApi): void => {
     const usage = key ? (await readList<UsageEntry>(orca, STORE.usage)).filter((entry) => entry.key !== key) : []
     await orca.storage.set(STORE.usage, usage)
     return publish(orca)
+  })
+
+  orca.panels.handle('gradle.refresh', async ({ buildId }) => {
+    const build = builds.get(buildId)
+    if (!build) throw new Error('This Gradle build is no longer in the workspace. Refresh the panel.')
+    listTasks(build, await readSettings(orca))
+    return { listing: true }
+  })
+
+  orca.panels.handle('custom.remove', async ({ projectPath, script }) => {
+    const custom = await readCustom(orca)
+    const list = (custom[projectPath] ?? []).filter((line) => line !== script)
+    const next = { ...custom }
+    if (list.length > 0) next[projectPath] = list
+    else delete next[projectPath]
+    await orca.storage.set(STORE.custom, next)
+    return { removed: true }
   })
 }
 

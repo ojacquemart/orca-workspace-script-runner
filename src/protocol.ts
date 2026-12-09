@@ -1,11 +1,11 @@
-// The panel <-> worker contract, declared once: src/panel-state.ts and src/worker.ts both read it.
+// The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
 import type { RunInput, RunnerState, ScanResult } from './core/types'
 
 export type KeyInput = { key: string }
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Scans the focused workspace for package.json scripts. */
+    /** Scans the focused workspace for package.json scripts and Gradle builds. */
     'scripts.scan': { output: ScanResult }
     /** Runs, pins and usage counts, with runs whose terminal closed dropped. */
     'runner.state': { output: RunnerState }
@@ -17,9 +17,15 @@ declare module 'orca' {
     'script.pin': { input: KeyInput & { pinned: boolean }; output: RunnerState }
     /** Forgets one script's usage count, or every count when `key` is omitted. */
     'usage.clear': { input: { key?: string }; output: RunnerState }
+    /** Asks Gradle again for every task of a build, in the background; `gradle.changed` follows. */
+    'gradle.refresh': { input: { buildId: string }; output: { listing: boolean } }
+    /** Forgets a command typed with Run… for one Gradle node. */
+    'custom.remove': { input: { projectPath: string; script: string }; output: { removed: boolean } }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel after any change to runs, pins or usage. */
     'runner.changed': RunnerState
+    /** Posted when Gradle finished (or failed) listing a build's tasks. */
+    'gradle.changed': { buildId: string }
   }
 }

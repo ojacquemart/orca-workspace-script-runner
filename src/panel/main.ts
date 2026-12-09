@@ -14,11 +14,22 @@ const list = byId<HTMLElement>('list')
 byId('refresh').innerHTML = ICONS.refresh
 byId('search-icon').innerHTML = ICONS.search
 
+const customInput = (): HTMLInputElement | null => list.querySelector<HTMLInputElement>('.c-custom_input')
+
 const paint = (state: PanelState): void => {
   wsLabel.textContent = state.scan?.workspace?.name ?? ''
   tabs.innerHTML = renderTabs(state)
   searchBox.hidden = state.tab === 'running' || !state.scan || state.scan.notice !== null
+  // A repaint (a run starting elsewhere, Gradle answering) must not lose what is typed in Run….
+  const typing = customInput()
+  const typed = typing && typing.dataset.project === state.customFor ? typing.value : ''
+  const hadFocus = typing !== null && document.activeElement === typing
   list.innerHTML = renderBody(state)
+  const box = customInput()
+  if (box) {
+    box.value = typed
+    if (hadFocus || !typing) box.focus()
+  }
 }
 
 const store = createStore(orca.plugin.request.bind(orca.plugin), paint)
@@ -36,7 +47,10 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   restart: (el) => store.restart(el.dataset.key ?? ''),
   focus: (el) => store.focus(el.dataset.key ?? ''),
   pin: (el) => store.pin(el.dataset.key ?? '', el.dataset.pinned !== 'true'),
-  'clear-usage': () => store.clearUsage()
+  'clear-usage': () => store.clearUsage(),
+  'custom-open': (el) => store.openCustom(el.dataset.project ?? null),
+  'custom-remove': (el) => store.removeCustom(el.dataset.project ?? '', el.dataset.script ?? ''),
+  'gradle-refresh': (el) => store.refreshGradle(el.dataset.build ?? '')
 }
 
 const dispatch = (target: EventTarget | null): void => {
@@ -48,7 +62,15 @@ const dispatch = (target: EventTarget | null): void => {
 document.addEventListener('click', (event) => dispatch(event.target))
 document.addEventListener('keydown', (event) => {
   const el = event.target as HTMLElement
-  if (event.key === 'Enter' && el.classList?.contains('c-row')) dispatch(el)
+  if (el instanceof HTMLInputElement && el.classList.contains('c-custom_input')) {
+    if (event.key === 'Enter') void store.runCustom(el.dataset.project ?? '', el.value)
+    if (event.key === 'Escape') store.openCustom(null)
+    return
+  }
+  if ((event.key === 'Enter' || event.key === ' ') && (el.classList?.contains('c-row') || el.classList?.contains('c-group_head'))) {
+    if (event.key === ' ') event.preventDefault()
+    dispatch(el)
+  }
 })
 search.addEventListener('input', () => store.setQuery(search.value))
 search.addEventListener('keydown', (event) => {
@@ -66,6 +88,8 @@ const refreshSoon = (): void => {
 }
 
 orca.plugin.on('runner.changed', (runner) => store.setRunner(runner))
+// Gradle finished (or failed) listing a build's tasks: show them.
+orca.plugin.on('gradle.changed', refreshSoon)
 // Fires once on subscribe with the current context, then on each focus or terminal change.
 orca.on('workspace.changed', refreshSoon)
 orca.settings.onDidChange(refreshSoon)

@@ -1,23 +1,34 @@
 import { assert, test } from 'orca/testing'
-import { gradleArgs, parseIncludes, parseRootName, pluginTasks, scanGradle } from './gradle'
+import {
+  buildNodes,
+  declaredTasks,
+  findGradleBuilds,
+  gradleArgs,
+  parseIncludes,
+  parseRootName,
+  parseTasksOutput,
+  pluginTasks,
+  type GradleBuildDef
+} from './gradle'
 import type { FsPort } from './scanner'
 
 /** An in-memory file tree: path -> file text. Folders are implied by the paths. */
-const memoryFs = (files: Record<string, string>): FsPort => ({
-  readText: (path) => files[path] ?? null,
-  listDirs: (path) => {
+const memoryFs = (files: Record<string, string>): FsPort => {
+  const children = (path: string, dirs: boolean): string[] => {
     const prefix = `${path}/`
     const names = Object.keys(files)
-      .filter((file) => file.startsWith(prefix) && file.slice(prefix.length).includes('/'))
+      .filter((file) => file.startsWith(prefix) && file.slice(prefix.length).includes('/') === dirs)
       .map((file) => file.slice(prefix.length).split('/')[0])
     return [...new Set(names)]
   }
-})
+  return { readText: (path) => files[path] ?? null, listDirs: (path) => children(path, true), listFiles: (path) => children(path, false) }
+}
 
-test('reads includes in Groovy and Kotlin forms, skipping comments and includeBuild', () => {
-  assert.deepEqual(parseIncludes(`include 'a', ':b:c'\ninclude ":d"`), ['a', 'b:c', 'd'])
-  assert.deepEqual(parseIncludes(`include("app")\ninclude(\n  ":libs:core",\n  ":libs:api"\n)`), ['app', 'libs:core', 'libs:api'])
-  assert.deepEqual(parseIncludes(`// include("old")\n/* include("x") */\nincludeBuild("logic")`), [])
+test('reads include and includeFlat in Groovy and Kotlin forms, skipping comments and includeBuild', () => {
+  assert.deepEqual(parseIncludes(`include 'a', ':b:c'\ninclude ":d"`), { include: ['a', 'b:c', 'd'], includeFlat: [] })
+  assert.deepEqual(parseIncludes(`include("app")\ninclude(\n  ":libs:core",\n  ":libs:api"\n)`).include, ['app', 'libs:core', 'libs:api'])
+  assert.deepEqual(parseIncludes(`includeFlat 'action'\nincludeFlat("batch", "kernel")`), { include: [], includeFlat: ['action', 'batch', 'kernel'] })
+  assert.deepEqual(parseIncludes(`// include("old")\n/* includeFlat 'x' */\nincludeBuild("logic")`), { include: [], includeFlat: [] })
 })
 
 test('reads the root project name', () => {
@@ -34,43 +45,125 @@ test('adds bootRun and run from plugins', () => {
   assert.deepEqual(pluginTasks(null), [])
 })
 
-test('prefixes every task of a row with the module path', () => {
-  assert.equal(gradleArgs('', 'clean build'), 'clean build')
-  assert.equal(gradleArgs(':app:', 'clean build'), ':app:clean :app:build')
+test('finds tasks a script declares', () => {
+  const script = `
+    tasks.register('deployApplicationToTomcat') { }
+    tasks.register<Copy>("copyWebapp") { }
+    tasks.create('legacy')
+    task initDB(type: Exec) { }
+    val dockerTest by tasks.registering(Test::class)
+    // tasks.register('commented')`
+  assert.deepEqual(declaredTasks(script).sort(), ['copyWebapp', 'deployApplicationToTomcat', 'dockerTest', 'initDB', 'legacy'])
 })
 
-test('lists the root project then its modules, with the wrapper when present', () => {
-  const fs = memoryFs({
-    '/r/settings.gradle': `rootProject.name = 'shop'\ninclude 'web', 'libs:core'`,
-    '/r/gradlew': '',
-    '/r/web/build.gradle': `plugins { id 'org.springframework.boot' }`
-  })
-  const projects = scanGradle(fs, '/r', '/r')
-  assert.deepEqual(projects.map((p) => [p.name, p.relPath, p.path]), [
-    ['shop', '.', '/r/settings.gradle'],
-    [':libs:core', 'libs/core', '/r/libs/core/build.gradle.kts'],
-    [':web', 'web', '/r/web/build.gradle']
+test('prefixes every task of a row with the module path, but not options', () => {
+  assert.equal(gradleArgs('', 'clean build'), 'clean build')
+  assert.equal(gradleArgs(':app:', 'clean build -x test'), ':app:clean :app:build -x test')
+  assert.equal(gradleArgs(':app:', ':test'), ':app:test')
+})
+
+const TASKS_OUTPUT = `
+------------------------------------------------------------
+Tasks runnable from root project 'shop'
+------------------------------------------------------------
+
+Build tasks
+-----------
+app:assemble - Assembles the outputs of this project.
+assemble - Assembles the outputs of this project.
+lib:build - Assembles and tests this project.
+
+Nexus-gradle-build tasks
+------------------------
+app:deployToTomcat
+
+Help tasks
+----------
+tasks - Displays the tasks runnable from root project 'shop' (some of the displayed tasks may belong to subprojects).
+dev:ldap-server:dependencies - Displays all dependencies.
+
+Rules
+-----
+Pattern: clean<TaskName>: Cleans the output files of a task.
+`
+
+test('parses tasks --all output per module, skipping headings and rules', () => {
+  const tasks = parseTasksOutput(TASKS_OUTPUT.replace(/\n/g, '\r\n'))
+  assert.deepEqual(Object.keys(tasks).sort(), ['', 'app', 'dev:ldap-server', 'lib'])
+  assert.deepEqual(tasks[''].map((t) => [t.name, t.group]), [['assemble', 'build'], ['tasks', 'help']])
+  assert.deepEqual(tasks.app.map((t) => [t.name, t.group, t.description]), [
+    ['assemble', 'build', 'Assembles the outputs of this project.'],
+    ['deployToTomcat', 'nexus-gradle-build', '']
   ])
-  const web = projects[2]
-  assert.deepEqual(web.scripts.map((s) => s.name), ['build', 'test', 'clean', 'check', 'bootRun'])
-  assert.equal(web.scripts[1].command, 'gradlew :web:test')
-  assert.deepEqual(web.gradle, { rootPath: '/r', taskPrefix: ':web:', wrapper: true })
-  assert.equal(projects[0].scripts.find((s) => s.name === 'clean build')?.command, 'gradlew clean build')
+  assert.equal(tasks['dev:ldap-server'][0].name, 'dependencies')
+  assert.deepEqual(parseTasksOutput(''), {})
+})
+
+const WORKSPACE = {
+  '/ws/shop/settings.gradle': `rootProject.name = 'shop'\nincludeFlat 'app'\nincludeFlat 'lib'`,
+  '/ws/shop/build.gradle': `subprojects { }`,
+  '/ws/shop/gradle/wars.gradle': `tasks.register('deployToTomcat') { }`,
+  '/ws/shop/gradlew': '',
+  '/ws/app/build.gradle': `plugins { id 'org.springframework.boot' }`,
+  '/ws/lib/build.gradle': '',
+  '/ws/tools/settings.gradle.kts': `include("cli")`,
+  '/ws/tools/cli/build.gradle.kts': `plugins { application }`,
+  '/ws/stray/build.gradle': '',
+  '/ws/stray/sub/build.gradle': ''
+}
+
+test('finds builds: includeFlat siblings are modules, not builds; lone build files are builds', () => {
+  const builds = findGradleBuilds(memoryFs(WORKSPACE), '/ws', 2)
+  assert.deepEqual(builds.map((b) => [b.name, b.relPath, b.wrapperDir]), [
+    ['shop', 'shop', '/ws/shop'],
+    ['stray', 'stray', null],
+    ['tools', 'tools', null]
+  ])
+  const shop = builds[0]
+  assert.deepEqual(shop.modules.map((m) => [m.path, m.dir, m.relPath]), [
+    ['app', '/ws/app', 'app'],
+    ['lib', '/ws/lib', 'lib']
+  ])
+  // A build's own subfolders are never builds of their own.
+  assert.ok(!builds.some((b) => b.dir === '/ws/stray/sub'))
+  assert.ok(shop.watchFiles.includes('/ws/shop/gradle/wars.gradle'))
+  assert.ok(shop.watchFiles.includes('/ws/app/build.gradle'))
+})
+
+test('uses the nearest wrapper up to the workspace root', () => {
+  const builds = findGradleBuilds(memoryFs({ ...WORKSPACE, '/ws/gradlew.bat': '' }), '/ws', 2)
+  assert.deepEqual(builds.map((b) => b.wrapperDir), ['/ws/shop', '/ws', '/ws'])
+})
+
+test('lists tasks from the files: common ones, plugin ones and declared ones', () => {
+  const [shop] = findGradleBuilds(memoryFs(WORKSPACE), '/ws', 2)
+  assert.deepEqual(shop.fileTasks[''].map((t) => t.name), ['assemble', 'build', 'check', 'clean', 'deployToTomcat', 'tasks', 'test'])
+  assert.deepEqual(shop.fileTasks.app.map((t) => t.name), ['assemble', 'bootRun', 'build', 'check', 'clean', 'test'])
 })
 
 test('finds modules from the folders when settings computes its includes', () => {
   const fs = memoryFs({
     '/r/settings.gradle.kts': `file("modules").listFiles()!!.forEach { include(it.name) }`,
     '/r/modules/a/build.gradle.kts': '',
-    '/r/buildSrc/build.gradle.kts': '',
-    '/r/build/tmp/build.gradle.kts': ''
+    '/r/buildSrc/build.gradle.kts': ''
   })
-  assert.deepEqual(scanGradle(fs, '/r', '/r').map((p) => p.name), ['r', ':modules:a'])
+  assert.deepEqual(findGradleBuilds(fs, '/r', 2)[0].modules.map((m) => m.path), ['modules:a'])
 })
 
-test('a single build file is a project without modules; no file means no project', () => {
-  const single = scanGradle(memoryFs({ '/s/build.gradle.kts': '' }), '/s', '/s')
-  assert.deepEqual(single.map((p) => [p.name, p.gradle?.wrapper]), [['s', false]])
-  assert.equal(single[0].scripts[0].command, 'gradle build')
-  assert.deepEqual(scanGradle(memoryFs({ '/x/package.json': '{}' }), '/x', '/x'), [])
+test('builds the nodes: a build-wide node with every task name and its module count, then modules', () => {
+  const [shop] = findGradleBuilds(memoryFs(WORKSPACE), '/ws', 2) as [GradleBuildDef]
+  const tasks = parseTasksOutput(TASKS_OUTPUT)
+  const nodes = buildNodes(shop, tasks, 'gradlew', { 'gradle:/ws/shop|:lib': ['clean build -x test'] })
+  assert.deepEqual(nodes.map((n) => [n.name, n.relPath, n.gradle?.taskPrefix]), [
+    ['shop', 'shop', ''],
+    [':app', 'app', ':app:'],
+    [':dev:ldap-server', 'dev/ldap-server', ':dev:ldap-server:'],
+    [':lib', 'lib', ':lib:']
+  ])
+  const wide = nodes[0].scripts
+  assert.deepEqual(wide.map((s) => [s.name, s.modules]), [['assemble', 1], ['build', 1], ['dependencies', 1], ['deployToTomcat', 1], ['tasks', 0]])
+  assert.equal(wide.find((s) => s.name === 'deployToTomcat')?.command, 'gradlew deployToTomcat')
+  assert.equal(nodes[1].scripts.find((s) => s.name === 'deployToTomcat')?.command, 'gradlew :app:deployToTomcat')
+  const typed = nodes[3].scripts.find((s) => s.custom)
+  assert.deepEqual([typed?.name, typed?.command], ['clean build -x test', 'gradlew :lib:clean :lib:build -x test'])
 })

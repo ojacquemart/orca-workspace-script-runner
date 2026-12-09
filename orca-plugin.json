@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.2.0",
-  "description": "Find and run package.json scripts and Gradle tasks of the focused workspace, with monorepo support and package manager detection.",
+  "version": "0.3.0",
+  "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
     "alt": "Workspace Script Runner for Orca: the sidebar panel listing the scripts of a pnpm monorepo"
@@ -39,8 +39,8 @@
     "settings": [
       {
         "key": "defaultPackageManager",
-        "title": "Default package manager",
-        "description": "Used when no lock file or packageManager field is found.",
+        "title": "JS: Default package manager",
+        "description": "Runs package.json scripts when neither a packageManager field nor a lock file says which one to use.",
         "type": "string",
         "default": "auto",
         "enum": [
@@ -60,14 +60,43 @@
       },
       {
         "key": "scanGradle",
-        "title": "Gradle builds",
-        "description": "List Gradle builds (settings.gradle or build.gradle) with common tasks for the root project and each module.",
+        "title": "Gradle: List builds",
+        "description": "List Gradle builds (settings.gradle or build.gradle), their modules and tasks.",
         "type": "boolean",
         "default": true
       },
       {
+        "key": "gradleDistribution",
+        "title": "Gradle: Distribution",
+        "description": "Run Gradle with the build's wrapper (gradlew), or with a local installation. Builds without a wrapper always use the local installation.",
+        "type": "string",
+        "default": "wrapper",
+        "enum": [
+          "wrapper",
+          "local"
+        ],
+        "enumLabels": [
+          "Wrapper (gradlew)",
+          "Local installation"
+        ]
+      },
+      {
+        "key": "gradleLocalPath",
+        "title": "Gradle: Local installation",
+        "description": "Gradle home folder or gradle executable. Empty: gradle from the PATH.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "gradleArgs",
+        "title": "Gradle: Extra arguments",
+        "description": "Added to every Gradle run, task listing included, e.g. --offline or -Pprofile=dev.",
+        "type": "string",
+        "default": ""
+      },
+      {
         "key": "shellSyntax",
-        "title": "Terminal shell syntax",
+        "title": "Terminal: Shell syntax",
         "description": "How commands are typed into the new terminal: POSIX (bash, zsh, Git Bash) or PowerShell.",
         "type": "string",
         "default": "posix",
@@ -82,8 +111,8 @@
       },
       {
         "key": "scanDepth",
-        "title": "Folder scan depth",
-        "description": "How many folder levels below the workspace root are searched for package.json (0 = root only).",
+        "title": "General: Folder scan depth",
+        "description": "How many folder levels below the workspace root are searched for package.json files and Gradle builds (0 = root only).",
         "type": "integer",
         "default": 2,
         "minimum": 0,
@@ -91,7 +120,7 @@
       },
       {
         "key": "frequentlyRunCount",
-        "title": "Frequently run count",
+        "title": "General: Frequently run count",
         "description": "Scripts shown in the Frequent tab, pinned ones excluded.",
         "type": "integer",
         "default": 5,

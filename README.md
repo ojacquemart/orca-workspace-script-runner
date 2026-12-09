@@ -28,7 +28,7 @@
 ## ✨ Features
 
 - 📦 **Monorepo aware**: lists the workspace root and every sub-folder with a `package.json` (depth configurable)
-- 🐘 **Gradle builds**: the root project and every module from `settings.gradle(.kts)`, with `build`, `test`, `clean`, `check` (plus `bootRun` for Spring Boot and `run` for `application`), run through the wrapper when there is one
+- 🐘 **Gradle builds**: every build of the workspace (`settings.gradle(.kts)`, or a lone `build.gradle`), its modules from `include` and `includeFlat`, and **all** their tasks from `gradlew tasks --all`, as a build → module → task tree; run through the wrapper (`gradlew`) or a local Gradle
 - 🔍 **Package manager detection**: npm, pnpm, yarn, bun, from the `packageManager` field or the nearest lock file
 - ⚡ **One-click run**: click a script to run it in a new Orca terminal; click it again to jump to that terminal
 - 🔎 **Search**: filter by script name, command or project as you type
@@ -89,11 +89,14 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| Default package manager | Used when neither a `packageManager` field nor a lock file is found (`auto` = npm) | `auto` |
-| Folder scan depth | Folder levels below the workspace root searched for `package.json` (0 = root only, max 4) | `2` |
-| Gradle builds | List Gradle builds and their modules with common tasks | on |
-| Terminal shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
-| Frequently run count | Scripts in the Frequent tab, pinned ones excluded (max 20) | `5` |
+| JS: Default package manager | Runs `package.json` scripts when neither a `packageManager` field nor a lock file is found (`auto` = npm) | `auto` |
+| Gradle: List builds | List Gradle builds, their modules and tasks | on |
+| Gradle: Distribution | `Wrapper (gradlew)` or `Local installation` | `Wrapper` |
+| Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |
+| Gradle: Extra arguments | Added to every Gradle run and task listing, e.g. `--offline` | empty |
+| Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
+| General: Folder scan depth | Folder levels below the workspace root searched for `package.json` and Gradle builds (0 = root only, max 4) | `2` |
+| General: Frequently run count | Scripts in the Frequent tab, pinned ones excluded (max 20) | `5` |
 
 Folders `node_modules`, `dist`, `build`, `out`, `coverage`, `vendor`, `tmp`, `target` and hidden folders are never scanned.
 
@@ -109,11 +112,33 @@ Scripts run as `cd <project> && <pm> run <script>` (`yarn <script>` for yarn).
 
 ### Gradle
 
-A folder with `settings.gradle(.kts)` or `build.gradle(.kts)` is a Gradle build. Its modules come from the
-`include` statements of the settings file; when the settings compute their includes, sub-folders (two levels)
-with a build file are listed instead. The task list is static, read from the build files without running
-Gradle. Tasks run from the build root as `cd <root> && ./gradlew :module:task` (`gradle` when there is no
-wrapper; `Set-Location -LiteralPath '<root>'; .\gradlew.bat :module:task` with PowerShell syntax).
+**Finding builds.** A folder with `settings.gradle(.kts)` is a build. Its modules come from `include`
+(folders below it: `a:b` is `a/b`) and `includeFlat` (folders next to it), and those folders are never
+listed again as builds of their own. When the settings compute their includes in code, sub-folders (two
+levels) with a build file are listed instead. A lone `build.gradle(.kts)` that no build includes is a
+build without modules. Builds are searched as deep as **Folder scan depth**.
+
+**Finding tasks.** The first time a build shows up, the plugin runs `gradlew tasks --all --console=plain -q`
+in the background (in the build folder, stopped after 5 minutes) and keeps the result. Until Gradle answers,
+tasks come from the build files: `assemble`, `build`, `check`, `clean`, `test`, `bootRun` / `run` when the
+Spring Boot / `application` plugin is applied, and tasks declared with `tasks.register(...)` / `task x` in the
+build file, `gradle/*.gradle` and `buildSrc`. When the build files change, the build says the tasks may be out
+of date; click ↻ on the build to ask Gradle again. If Gradle fails, its error shows on the build.
+
+**The tree.** Each build lists first every task name of the build, with its group and how many modules have
+it: these run without a module prefix (`gradlew deployApplicationToTomcat`), so Gradle runs them in every
+module that has the task. Modules follow, collapsed; their tasks run as `gradlew :module:task`. Searching
+opens everything that matches. Builds with more than 10 modules start collapsed.
+
+**Run….** The `>_` button on a build or module asks for any command line, e.g. `clean build -x test`, run
+with that module's prefix (`:app:clean :app:build -x test`) and remembered in that module's list (✕ forgets it).
+
+**Which Gradle.** By default the build's wrapper: the `gradlew` next to the settings file, else the nearest
+one in a parent folder up to the workspace root. Commands run from the build folder:
+`cd <build> && ./gradlew :module:task` (PowerShell: `Set-Location -LiteralPath '<build>'; .\gradlew.bat :module:task`).
+With **Gradle: Distribution** set to *Local installation*, or for a build without a wrapper, the plugin uses
+**Gradle: Local installation** (a Gradle home or executable) or `gradle` from the PATH.
+**Gradle: Extra arguments** are added to every run and to the task listing.
 
 ## 🔐 Permissions
 
@@ -122,10 +147,12 @@ wrapper; `Set-Location -LiteralPath '<root>'; .\gradlew.bat :module:task` with P
 | `workspace:read` | Find the focused workspace and its folder; list terminals to know which runs are still alive |
 | `workspace:write` | Focus a script's terminal |
 | `terminal:send` | Open a terminal that runs the script, and close it on stop or restart |
-| `storage:own` | Keep runs, run counts and pins |
+| `storage:own` | Keep runs, run counts, pins, typed Gradle commands and Gradle task lists |
 | `settings:own` | Read the settings above |
 
-The worker reads `package.json` files with Node on your machine; it never sends anything over the network.
+The worker reads `package.json` and Gradle build files with Node on your machine, and runs
+`gradlew tasks --all` itself to list Gradle tasks. The plugin sends nothing over the network; Gradle may
+download what your build needs, as it does on the command line.
 
 ## 🆚 Compared with the VS Code extension
 

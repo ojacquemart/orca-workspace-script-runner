@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildGradleCommand, buildTerminalCommand, getRunCommand, parsePackageManagerField, powershellQuote, shellQuote } from './package-manager'
+import { buildGradleCommand, buildTerminalCommand, getRunCommand, gradleProgram, gradleTasksCommand, parsePackageManagerField, powershellQuote, shellQuote } from './package-manager'
 
 test('builds the run command per package manager', () => {
   assert.equal(getRunCommand('npm', 'dev'), 'npm run dev')
@@ -26,9 +26,26 @@ test('builds PowerShell commands', () => {
   assert.equal(buildTerminalCommand('C:/a b', 'npm', 'dev', 'powershell'), "Set-Location -LiteralPath 'C:/a b'; npm run dev")
 })
 
-test('builds Gradle commands from the build root', () => {
-  const app = { rootPath: 'C:/repo', taskPrefix: ':app:', wrapper: true }
-  assert.equal(buildGradleCommand(app, 'clean build'), 'cd C:/repo && ./gradlew :app:clean :app:build')
-  assert.equal(buildGradleCommand(app, 'test', 'powershell'), "Set-Location -LiteralPath 'C:/repo'; .\\gradlew.bat :app:test")
-  assert.equal(buildGradleCommand({ ...app, taskPrefix: '', wrapper: false }, 'build'), 'cd C:/repo && gradle build')
+test('Gradle commands: the wrapper by default, from the build folder', () => {
+  const own = gradleProgram('C:/repo/PrimeBuild', 'wrapper', '', false)
+  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, ':app:clean :app:build'), 'cd C:/repo/PrimeBuild && ./gradlew :app:clean :app:build')
+  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, ':app:test', 'powershell'), "Set-Location -LiteralPath 'C:/repo/PrimeBuild'; .\\gradlew.bat :app:test")
+  const parent = gradleProgram('C:/repo', 'wrapper', '', false)
+  assert.equal(buildGradleCommand('C:/repo/sub', parent, 'build', 'posix', '--offline'), 'cd C:/repo/sub && C:/repo/gradlew build --offline')
+  assert.equal(buildGradleCommand('C:/repo/sub', parent, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo/sub'; & 'C:/repo/gradlew.bat' build")
+})
+
+test('Gradle commands: the local installation when chosen or when there is no wrapper', () => {
+  assert.deepEqual(gradleProgram(null, 'wrapper', '', false), { kind: 'local', path: '', home: false })
+  const home = gradleProgram('C:/repo', 'local', 'C:\\tools\\gradle-8.14\\', true)
+  assert.equal(buildGradleCommand('C:/repo', home, 'build'), 'cd C:/repo && C:/tools/gradle-8.14/bin/gradle build')
+  assert.equal(buildGradleCommand('C:/repo', home, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo'; & 'C:/tools/gradle-8.14/bin/gradle.bat' build")
+  assert.equal(buildGradleCommand('/r', gradleProgram(null, 'local', '', false), 'test'), 'cd /r && gradle test')
+})
+
+test('lists tasks with the same program and extra arguments', () => {
+  const own = gradleProgram('C:/repo/PrimeBuild', 'wrapper', '', false)
+  assert.equal(gradleTasksCommand(own, true, '--offline'), '"C:\\repo\\PrimeBuild\\gradlew.bat" tasks --all --console=plain -q --offline')
+  assert.equal(gradleTasksCommand(own, false), 'C:/repo/PrimeBuild/gradlew tasks --all --console=plain -q')
+  assert.equal(gradleTasksCommand(gradleProgram(null, 'local', '', false), true), 'gradle tasks --all --console=plain -q')
 })

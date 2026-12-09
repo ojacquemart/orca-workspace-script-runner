@@ -1,5 +1,6 @@
 // Runs src/worker.ts's activate(orca) over a mock host.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import type { JsonValue } from 'orca'
 import * as main from './worker'
 
 /** A fixture folder as a file path; drops the leading slash of '/C:/...' on Windows. */
@@ -8,7 +9,7 @@ const fixture = (name: string): string =>
 const ROOT = fixture('monorepo')
 const GRADLE_ROOT = fixture('gradle')
 
-const workspaceHost = (hostId: string, storage = {}, path = ROOT, settings = {}) =>
+const workspaceHost = (hostId: string, storage: Record<string, JsonValue> = {}, path = ROOT, settings = {}) =>
   mockHost({
     storage,
     settings,
@@ -76,26 +77,52 @@ test('pins and clears usage', async () => {
   assert.deepEqual((await worker.request('usage.clear', {})).usage, [])
 })
 
-test('scans a Gradle build: root project, then modules with their plugin tasks', async () => {
-  const worker = await mountWorker(main, { host: workspaceHost('local', {}, GRADLE_ROOT) })
-  const { projects } = await worker.request('scripts.scan')
-  assert.deepEqual(projects.map((p) => [p.name, p.relPath, p.packageManager]), [
-    ['shop', '.', 'gradle'],
-    [':app', 'app', 'gradle'],
-    [':libs:core', 'libs/core', 'gradle']
+/** Saved task lists for every fixture build, so the tests never start Gradle. */
+const LISTED = (tasks: JsonValue = { '': [{ name: 'build', group: 'build', description: '' }] }) =>
+  Object.fromEntries(
+    ['shop', 'stray', 'tools'].map((name) => [`gradleTasks:${GRADLE_ROOT}/${name}`, { fingerprint: 'old', listedAt: 1, tasks, error: null }])
+  ) as Record<string, JsonValue>
+
+test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', async () => {
+  const worker = await mountWorker(main, { host: workspaceHost('local', LISTED(), GRADLE_ROOT) })
+  const { projects, builds } = await worker.request('scripts.scan')
+  assert.deepEqual(builds.map((b) => [b.name, b.relPath, b.moduleCount, b.tasks, b.stale, b.wrapperDir !== null]), [
+    ['shop', 'shop', 2, 'gradle', true, true],
+    ['stray', 'stray', 0, 'gradle', true, false],
+    ['tools', 'tools', 1, 'gradle', true, true]
   ])
-  assert.ok(projects[1].scripts.some((s) => s.name === 'bootRun'))
-  assert.ok(projects[2].scripts.some((s) => s.name === 'run'))
+  assert.deepEqual(projects.filter((p) => p.gradle?.buildId === `${GRADLE_ROOT}/shop`).map((p) => p.name), ['shop', ':app', ':lib'])
 })
 
-test('runs a Gradle task from the build root, in the configured shell syntax', async () => {
-  const host = workspaceHost('local', {}, ROOT, { shellSyntax: 'powershell' })
+test('runs a Gradle task from the build folder with the wrapper, then remembers typed commands', async () => {
+  const host = workspaceHost('local', LISTED(), GRADLE_ROOT, { shellSyntax: 'posix', gradleArgs: '--offline' })
   const worker = await mountWorker(main, { host })
+  const { projects } = await worker.request('scripts.scan')
+  const app = projects.find((p) => p.name === ':app')!
   await worker.request('script.run', {
-    workspaceId: 'ws-1', projectPath: '/repo/app/build.gradle.kts', projectName: ':app', packageManager: 'gradle', script: 'test',
-    gradle: { rootPath: '/repo', taskPrefix: ':app:', wrapper: true }
+    workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, packageManager: 'gradle', script: 'clean build -x test',
+    gradle: app.gradle, custom: true
   })
-  assert.deepEqual(host.callsOf('terminal.create'), [
-    { workspaceId: 'ws-1', title: 'test · :app', command: "Set-Location -LiteralPath '/repo'; .\\gradlew.bat :app:test" }
+  assert.deepEqual((host.callsOf('terminal.create') as { command: string }[]).map((c) => c.command), [
+    `cd ${GRADLE_ROOT}/shop && ./gradlew :app:clean :app:build -x test --offline`
   ])
+  const rescan = await worker.request('scripts.scan')
+  assert.ok(rescan.projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom && s.name === 'clean build -x test'))
+  await worker.request('custom.remove', { projectPath: app.path, script: 'clean build -x test' })
+  assert.ok(!(await worker.request('scripts.scan')).projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom))
+})
+
+test('uses the local installation when chosen', async () => {
+  const host = workspaceHost('local', LISTED(), GRADLE_ROOT, { gradleDistribution: 'local', shellSyntax: 'powershell' })
+  const worker = await mountWorker(main, { host })
+  const { projects } = await worker.request('scripts.scan')
+  const shop = projects.find((p) => p.name === 'shop')!
+  assert.equal(shop.scripts[0].command, 'gradle build')
+  await worker.request('script.run', { workspaceId: 'ws-1', projectPath: shop.path, projectName: 'shop', packageManager: 'gradle', script: 'build', gradle: shop.gradle })
+  assert.deepEqual((host.callsOf('terminal.create') as { command: string }[]).map((c) => c.command), [`Set-Location -LiteralPath '${GRADLE_ROOT}/shop'; gradle build`])
+})
+
+test('Gradle off: no builds', async () => {
+  const worker = await mountWorker(main, { host: workspaceHost('local', {}, GRADLE_ROOT, { scanGradle: false }) })
+  assert.deepEqual((await worker.request('scripts.scan')).builds, [])
 })

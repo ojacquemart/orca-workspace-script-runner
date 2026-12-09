@@ -8,36 +8,71 @@ export type Tool = PackageManager | 'gradle'
 /** How the terminal command is written: POSIX shells (bash, zsh, Git Bash) or PowerShell. */
 export type ShellSyntax = 'posix' | 'powershell'
 
-/** Where and how a Gradle task row runs: from the build root, with tasks prefixed for its module. */
-export type GradleTarget = {
-  /** The folder holding settings.gradle(.kts) or the root build file. */
-  rootPath: string
-  /** '' for the root project, ':app:' for module :app. */
-  taskPrefix: string
-  /** True when the build has a Gradle wrapper (gradlew); false runs `gradle` from the PATH. */
-  wrapper: boolean
+/** Where the Gradle launcher comes from: the build's wrapper (gradlew), or a local installation. */
+export type GradleDistribution = 'wrapper' | 'local'
+
+export type ScriptInfo = {
+  name: string
+  /** What the row shows: the script's command, or the Gradle command line. */
+  command: string
+  /** Gradle task group ("build", "verification"...), shown as the row's grey text. */
+  group?: string
+  /** Gradle task description, shown in the tooltip. */
+  description?: string
+  /** For a build-wide Gradle row: how many modules have this task. */
+  modules?: number
+  /** Typed by the person with Run…, remembered for this project. */
+  custom?: boolean
 }
 
-export type ScriptInfo = { name: string; command: string }
+/** Where and how a Gradle row runs: from the build root, with tasks prefixed for its module. */
+export type GradleTarget = {
+  /** Id of the build: the folder holding settings.gradle(.kts) or the lone build file. */
+  buildId: string
+  /** '' for build-wide rows (run in every module that has the task), ':app:' for module :app. */
+  taskPrefix: string
+}
 
-/** A folder holding a package.json with at least one script, or a Gradle project or module. */
+/** A folder holding a package.json with at least one script, or one node of a Gradle build. */
 export type ScriptProject = {
   name: string
-  /** Absolute folder path. */
+  /** Absolute folder path for package.json projects; a unique id for Gradle nodes. */
   path: string
   /** Path relative to the workspace root; '.' for the root itself. */
   relPath: string
   packageManager: Tool
   scripts: ScriptInfo[]
-  /** Set for Gradle projects only. */
+  /** Set for Gradle nodes only. */
   gradle?: GradleTarget
+}
+
+/** Where a Gradle build's task list comes from. */
+export type GradleTaskSource = 'files' | 'loading' | 'gradle' | 'error'
+
+/** One Gradle build of the workspace; its nodes are the ScriptProjects whose gradle.buildId is `id`. */
+export type GradleBuildInfo = {
+  id: string
+  name: string
+  relPath: string
+  /** The folder holding the gradlew that runs it, or null when there is none (the local installation is used). */
+  wrapperDir: string | null
+  moduleCount: number
+  tasks: GradleTaskSource
+  /** The build files changed since Gradle last listed the tasks. */
+  stale: boolean
+  /** Why the last task listing failed: message and the end of Gradle's output. */
+  error: string | null
+  /** When Gradle last listed the tasks (ms), or null. */
+  listedAt: number | null
 }
 
 export type WorkspaceInfo = { id: string; name: string; path: string }
 
 export type ScanResult = {
   workspace: WorkspaceInfo | null
+  /** package.json projects, then every Gradle node (build-wide row set first, then modules). */
   projects: ScriptProject[]
+  builds: GradleBuildInfo[]
   /** Why there is nothing to show (no workspace, remote host...), or null. */
   notice: string | null
   frequentLimit: number
@@ -63,6 +98,8 @@ export type RunInput = {
   projectName: string
   packageManager: Tool
   script: string
-  /** Set for Gradle projects only. */
+  /** Set for Gradle nodes only. */
   gradle?: GradleTarget
+  /** A command line typed with Run…: remembered for this node. */
+  custom?: boolean
 }

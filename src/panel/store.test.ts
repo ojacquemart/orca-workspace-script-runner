@@ -5,6 +5,7 @@ import { createStore, type PanelState } from './store'
 const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
+  builds: [],
   frequentLimit: 5,
   projects: [{ name: 'web', path: '/repo/web', relPath: 'web', packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }] }]
 }

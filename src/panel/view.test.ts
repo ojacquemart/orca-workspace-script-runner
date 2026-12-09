@@ -6,6 +6,7 @@ import { filterProjects, renderBody, renderTabs } from './view'
 const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
+  builds: [],
   frequentLimit: 5,
   projects: [
     { name: 'repo', path: '/repo', relPath: '.', packageManager: 'pnpm', scripts: [{ name: 'lint', command: 'eslint .' }] },
@@ -18,7 +19,7 @@ const runner: RunnerState = {
   pins: ['/repo::lint']
 }
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
-  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], ...patch
+  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], customFor: null, ...patch
 })
 
 test('All tab lists every project with run or stop controls', () => {
@@ -56,4 +57,40 @@ test('Frequent shows pinned scripts and Running shows runs; tabs count runs', ()
 test('shows the worker notice and errors', () => {
   assert.match(renderBody(state({ scan: { ...SCAN, notice: 'Remote (SSH) workspaces are not supported yet.' } })), /not supported/)
   assert.match(renderBody(state({ error: 'boom' })), /c-notice is-danger">boom/)
+})
+
+const GRADLE_SCAN: ScanResult = {
+  ...SCAN,
+  projects: [
+    {
+      name: 'shop', path: 'gradle:/repo/shop', relPath: 'shop', packageManager: 'gradle',
+      scripts: [{ name: 'deployToTomcat', command: 'gradlew deployToTomcat', group: 'deploy', modules: 2 }],
+      gradle: { buildId: '/repo/shop', taskPrefix: '' }
+    },
+    {
+      name: ':app', path: 'gradle:/repo/shop|:app', relPath: 'app', packageManager: 'gradle',
+      scripts: [{ name: 'test', command: 'gradlew :app:test', group: 'verification', description: 'Runs the tests.' }],
+      gradle: { buildId: '/repo/shop', taskPrefix: ':app:' }
+    }
+  ],
+  builds: [{ id: '/repo/shop', name: 'shop', relPath: 'shop', wrapperDir: '/repo/shop', moduleCount: 1, tasks: 'gradle', stale: false, error: null, listedAt: 1 }]
+}
+
+test('Gradle builds: build-wide tasks shown, modules collapsed until opened or searched', () => {
+  const html = renderBody(state({ scan: GRADLE_SCAN, runner: { runs: [], usage: [], pins: [] } }))
+  assert.match(html, /data-script="deployToTomcat"/)
+  assert.match(html, /deploy · 2 modules/)
+  assert.ok(!html.includes('data-script="test"'))
+  const opened = renderBody(state({ scan: GRADLE_SCAN, collapsed: ['gradle:/repo/shop|:app'] }))
+  assert.match(opened, /data-script="test"/)
+  assert.match(opened, /Runs the tests\./)
+  assert.match(renderBody(state({ scan: GRADLE_SCAN, query: 'test' })), /data-script="test"/)
+})
+
+test('Gradle builds: status, errors and the Run… box', () => {
+  const failed = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], tasks: 'error' as const, error: 'Gradle failed <exit 1>' }] }
+  assert.match(renderBody(state({ scan: failed })), /Gradle could not list the tasks[\s\S]*Gradle failed &lt;exit 1&gt;/)
+  const stale = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], stale: true }] }
+  assert.match(renderBody(state({ scan: stale })), /tasks may be out of date/)
+  assert.match(renderBody(state({ scan: GRADLE_SCAN, customFor: 'gradle:/repo/shop' })), /class="c-custom_input" data-project="gradle:\/repo\/shop"/)
 })

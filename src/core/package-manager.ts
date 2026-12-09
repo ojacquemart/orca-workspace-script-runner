@@ -1,6 +1,5 @@
 // Package manager detection and run-command building. Pure logic over a tiny file port.
-import { gradleArgs } from './gradle'
-import type { GradleTarget, PackageManager, ShellSyntax } from './types'
+import type { PackageManager, ShellSyntax } from './types'
 
 export type FileReader = { readText: (path: string) => string | null }
 
@@ -73,14 +72,61 @@ export const isShellSyntax = (value: unknown): value is ShellSyntax => value ===
 const inFolder = (path: string, run: string, shell: ShellSyntax): string =>
   shell === 'powershell' ? `Set-Location -LiteralPath ${powershellQuote(path)}; ${run}` : `cd ${shellQuote(path)} && ${run}`
 
-/** The Gradle launcher as typed in the build root: the wrapper when there is one, else `gradle`. */
-export const gradleLauncher = (target: GradleTarget, shell: ShellSyntax): string =>
-  !target.wrapper ? 'gradle' : shell === 'powershell' ? '.\\gradlew.bat' : './gradlew'
 
 /** The line typed into the new terminal: enter the project folder, then run the script. */
 export const buildTerminalCommand = (projectPath: string, manager: PackageManager, script: string, shell: ShellSyntax = 'posix'): string =>
   inFolder(projectPath, getRunCommand(manager, script), shell)
 
-/** The line for a Gradle task row: enter the build root, then run the module's tasks. */
-export const buildGradleCommand = (target: GradleTarget, script: string, shell: ShellSyntax = 'posix'): string =>
-  inFolder(target.rootPath, `${gradleLauncher(target, shell)} ${gradleArgs(target.taskPrefix, script)}`, shell)
+/**
+ * The Gradle program for a build: its wrapper, or a local installation. `path` is the "Local Gradle"
+ * setting: '' for `gradle` on the PATH, a Gradle home folder (`home: true`), or an executable.
+ */
+export type GradleProgram = { kind: 'wrapper'; dir: string } | { kind: 'local'; path: string; home: boolean }
+
+/** The wrapper when the distribution setting says so and the build has one; else the local installation. */
+export const gradleProgram = (wrapperDir: string | null, distribution: 'wrapper' | 'local', localPath: string, home: boolean): GradleProgram =>
+  distribution === 'wrapper' && wrapperDir
+    ? { kind: 'wrapper', dir: wrapperDir }
+    : { kind: 'local', path: localPath.trim().replace(/\\/g, '/').replace(/\/+$/, ''), home }
+
+/** What rows show as the command's first word. */
+export const gradleLabel = (program: GradleProgram): string => (program.kind === 'wrapper' ? 'gradlew' : 'gradle')
+
+const localExecutable = (program: Extract<GradleProgram, { kind: 'local' }>, windows: boolean): string =>
+  program.home ? `${program.path}/bin/gradle${windows ? '.bat' : ''}` : program.path
+
+const withExtra = (args: string, extraArgs: string): string => [args, extraArgs.trim()].filter(Boolean).join(' ')
+
+/** The line for a Gradle row: enter the build folder, then run the tasks with the build's program. */
+export const buildGradleCommand = (
+  buildDir: string,
+  program: GradleProgram,
+  args: string,
+  shell: ShellSyntax = 'posix',
+  extraArgs = ''
+): string => {
+  const powershell = shell === 'powershell'
+  let exe: string
+  if (program.kind === 'wrapper') {
+    const same = program.dir === buildDir
+    if (powershell) exe = same ? '.\\gradlew.bat' : `& ${powershellQuote(`${program.dir}/gradlew.bat`)}`
+    else exe = same ? './gradlew' : shellQuote(`${program.dir}/gradlew`)
+  } else if (!program.path) {
+    exe = 'gradle'
+  } else {
+    exe = powershell ? `& ${powershellQuote(localExecutable(program, true))}` : shellQuote(localExecutable(program, false))
+  }
+  return inFolder(buildDir, `${exe} ${withExtra(args, extraArgs)}`, shell)
+}
+
+/** Quotes a value for cmd.exe, which runs the task listing on Windows. */
+const cmdQuote = (value: string): string => `"${value.replace(/\//g, '\\').replace(/"/g, '""')}"`
+
+/** The command the worker runs (through a shell, in the build folder) to list every task of a build. */
+export const gradleTasksCommand = (program: GradleProgram, windows: boolean, extraArgs = ''): string => {
+  const quote = windows ? cmdQuote : shellQuote
+  let exe: string
+  if (program.kind === 'wrapper') exe = quote(`${program.dir}/gradlew${windows ? '.bat' : ''}`)
+  else exe = program.path ? quote(localExecutable(program, windows)) : 'gradle'
+  return `${exe} ${withExtra('tasks --all --console=plain -q', extraArgs)}`
+}

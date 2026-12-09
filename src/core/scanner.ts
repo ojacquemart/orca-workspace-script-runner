@@ -1,11 +1,10 @@
-// Finds package.json files and Gradle builds under a workspace root (root + sub-folders up to a depth).
-import { scanGradle } from './gradle'
+// Finds package.json files under a workspace root (root + sub-folders up to a depth). Gradle builds: gradle.ts.
 import { detectPackageManager, parsePackageManagerField, type FileReader } from './package-manager'
 import type { PackageManager, ScriptInfo, ScriptProject } from './types'
 
-export type FsPort = FileReader & { listDirs: (path: string) => string[] }
+export type FsPort = FileReader & { listDirs: (path: string) => string[]; listFiles?: (path: string) => string[] }
 
-export type ScanOptions = { depth: number; fallback: PackageManager; gradle?: boolean }
+export type ScanOptions = { depth: number; fallback: PackageManager }
 
 /** Folders that never hold a project worth listing. Hidden folders are skipped too. */
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'vendor', 'tmp', 'target'])
@@ -33,13 +32,7 @@ const relativeTo = (root: string, path: string): string =>
 export const scanProjects = (fs: FsPort, rootPath: string, options: ScanOptions): ScriptProject[] => {
   const projects: ScriptProject[] = []
 
-  /** `inGradle`: below a Gradle root, whose modules come from its settings, not from the walk. */
-  const visit = (dir: string, level: number, inGradle: boolean): void => {
-    if (!inGradle && options.gradle !== false) {
-      const gradle = scanGradle(fs, dir, rootPath)
-      projects.push(...gradle)
-      inGradle = gradle.length > 0
-    }
+  const visit = (dir: string, level: number): void => {
     const text = fs.readText(`${dir}/package.json`)
     const parsed = text === null ? null : parsePackageJson(text)
     if (parsed && parsed.scripts.length > 0) {
@@ -54,12 +47,12 @@ export const scanProjects = (fs: FsPort, rootPath: string, options: ScanOptions)
     if (level >= options.depth) return
     for (const name of fs.listDirs(dir)) {
       if (name.startsWith('.') || SKIP_DIRS.has(name)) continue
-      visit(`${dir}/${name}`, level + 1, inGradle)
+      visit(`${dir}/${name}`, level + 1)
     }
   }
 
-  visit(rootPath.replace(/\/+$/, '') || '/', 0, false)
-  // Root first, then by folder; a stable sort keeps a folder's Gradle project before its package.json.
+  visit(rootPath.replace(/\/+$/, '') || '/', 0)
+  // Root first, then by folder.
   const rank = (p: ScriptProject): number => (p.relPath === '.' ? 0 : 1)
   return projects.sort((a, b) => rank(a) - rank(b) || a.relPath.localeCompare(b.relPath))
 }

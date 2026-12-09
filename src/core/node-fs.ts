@@ -2,6 +2,16 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import type { FsPort } from './scanner'
 
+const list = (path: string, dirs: boolean): string[] => {
+  try {
+    return readdirSync(path, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() === dirs)
+      .map((entry) => entry.name)
+  } catch {
+    return []
+  }
+}
+
 export const nodeFs: FsPort = {
   readText: (path) => {
     try {
@@ -10,13 +20,6 @@ export const nodeFs: FsPort = {
       return null
     }
   },
-  listDirs: (path) => {
-    try {
-      return readdirSync(path, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-    } catch {
-      return []
-    }
-  }
+  listDirs: (path) => list(path, true),
+  listFiles: (path) => list(path, false)
 }
