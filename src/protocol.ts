@@ -1,12 +1,13 @@
 // The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
+import type { ViewRequest } from './core/filter'
 import type { RunInput, RunnerState, ScanResult } from './core/types'
 
 export type KeyInput = { key: string }
 
 declare module 'orca' {
   interface PluginRequests {
-    /** Scans the focused workspace for package.json scripts and Gradle builds. */
-    'scripts.scan': { output: ScanResult }
+    /** Scans the focused workspace for package.json scripts and Gradle builds; `ViewRequest` says which module tasks to send. */
+    'scripts.scan': { input: ViewRequest; output: ScanResult }
     /** Runs, pins and usage counts, with runs whose terminal closed dropped. */
     'runner.state': { output: RunnerState }
     /** Runs a script in a new terminal, or focuses its terminal when it already runs. */

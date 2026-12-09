@@ -61,3 +61,15 @@ test('toggles collapsed projects', () => {
   store.toggleProject('/a')
   assert.deepEqual(store.get().collapsed, [])
 })
+
+test('scans ask for open Gradle modules and the search', async () => {
+  const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY })
+  const store = createStore(request, () => {})
+  await store.toggleProject('gradle:/b|:master')
+  store.setQuery(' depl ')
+  await store.refresh()
+  assert.deepEqual(calls.filter(([name]) => name === 'scripts.scan').map(([, input]) => input), [
+    { open: ['gradle:/b|:master'], query: '' },
+    { open: ['gradle:/b|:master'], query: 'depl' }
+  ])
+})

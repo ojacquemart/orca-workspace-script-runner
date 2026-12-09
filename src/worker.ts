@@ -3,6 +3,7 @@
 // so a worker restart keeps them.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { joinJson, splitJson } from './core/chunks'
+import { trimForPanel } from './core/filter'
 import { buildInfo, buildNodes, findGradleBuilds, gradleArgs, parseTasksOutput, type GradleBuildDef, type ModuleTasks } from './core/gradle'
 import { fingerprint, isDirectory, isWindows, runGradle } from './core/gradle-runner'
 import { nodeFs } from './core/node-fs'
@@ -258,13 +259,16 @@ const activate = (orca: OrcaWorkerApi): void => {
     return { projects, builds: infos }
   }
 
-  orca.panels.handle('scripts.scan', async (): Promise<ScanResult> => {
+  orca.panels.handle('scripts.scan', async (view): Promise<ScanResult> => {
     const settings = await readSettings(orca)
     const { workspace, notice } = await resolveWorkspace(orca)
     if (!workspace || notice) return { workspace, projects: [], builds: [], notice, frequentLimit: settings.frequentLimit }
     const js = scanProjects(nodeFs, workspace.path, { depth: settings.depth, fallback: settings.fallback })
     const gradle = await scanGradle(workspace.path, settings)
-    return { workspace, projects: [...js, ...gradle.projects], builds: gradle.builds, notice: null, frequentLimit: settings.frequentLimit }
+    // Pinned and used scripts always go, so the Frequent tab can show them.
+    const wanted = new Set([...(await readList<string>(orca, STORE.pins)), ...(await readList<UsageEntry>(orca, STORE.usage)).map((u) => u.key)])
+    const { projects, truncated } = trimForPanel([...js, ...gradle.projects], view ?? {}, wanted)
+    return { workspace, projects, builds: gradle.builds, notice: null, frequentLimit: settings.frequentLimit, ...(truncated ? { truncated } : {}) }
   })
 
   orca.panels.handle('runner.state', () => readState(orca))

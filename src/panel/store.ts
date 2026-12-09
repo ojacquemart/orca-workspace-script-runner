@@ -1,5 +1,6 @@
 // Panel state and actions, free of DOM so it runs in Node tests. main.ts wires it to the page.
 import type { PluginBridgeApi } from 'orca/host'
+import type { ViewRequest } from '../core/filter'
 import type { RunnerState, ScanResult, ScriptProject } from '../core/types'
 
 export type ViewTab = 'all' | 'frequent' | 'running'
@@ -51,11 +52,24 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
 
   const findProject = (path: string): ScriptProject | undefined => state.scan?.projects.find((p) => p.path === path)
 
-  const refresh = () =>
-    guard(async () => {
-      const [scan, runner] = await Promise.all([request('scripts.scan'), request('runner.state')])
-      return { scan, runner, loading: false }
+  /** Gradle module ids look like `gradle:<build>|:<module>`; build-wide nodes have no `|:`. */
+  const isModuleId = (id: string): boolean => id.startsWith('gradle:') && id.includes('|:')
+
+  /** What the worker must send: open modules get every task, the search gets its matches. */
+  const viewRequest = (): ViewRequest => ({
+    open: [...state.collapsed.filter(isModuleId), ...(state.customFor && isModuleId(state.customFor) ? [state.customFor] : [])],
+    query: state.query.trim()
+  })
+
+  /** Only the newest scan answer is shown: typing fast sends several. */
+  let scanSeq = 0
+  const refresh = () => {
+    const seq = ++scanSeq
+    return guard(async () => {
+      const [scan, runner] = await Promise.all([request('scripts.scan', viewRequest()), request('runner.state')])
+      return seq === scanSeq ? { scan, runner, loading: false } : {}
     })
+  }
 
   const run = (projectPath: string, script: string, custom = false): Promise<void> => {
     const workspace = state.scan?.workspace
@@ -91,10 +105,13 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     setRunner: (runner: RunnerState) => patch({ runner }),
     setQuery: (query: string) => patch({ query }),
     setTab: (tab: ViewTab) => patch({ tab }),
-    toggleProject: (path: string) =>
-      patch({
-        collapsed: state.collapsed.includes(path) ? state.collapsed.filter((p) => p !== path) : [...state.collapsed, path]
-      }),
+    viewRequest,
+    /** Flips a group; opening a Gradle module fetches its tasks. */
+    toggleProject: async (path: string): Promise<void> => {
+      const opening = !state.collapsed.includes(path)
+      patch({ collapsed: opening ? [...state.collapsed, path] : state.collapsed.filter((p) => p !== path) })
+      if (opening && isModuleId(path)) await refresh()
+    },
     /** Opens the Run… box of a Gradle node (null closes it). */
     openCustom: (projectPath: string | null) => patch({ customFor: state.customFor === projectPath ? null : projectPath }),
     /** Runs a typed command line in a Gradle node; the worker remembers it for that node. */

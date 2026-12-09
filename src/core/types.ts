@@ -44,6 +44,8 @@ export type ScriptProject = {
   scripts: ScriptInfo[]
   /** Set for Gradle nodes only. */
   gradle?: GradleTarget
+  /** Gradle modules: how many tasks the module has; `scripts` may carry only some (see core/filter.ts). */
+  taskCount?: number
 }
 
 /** Where a Gradle build's task list comes from. */
@@ -76,6 +78,8 @@ export type ScanResult = {
   /** Why there is nothing to show (no workspace, remote host...), or null. */
   notice: string | null
   frequentLimit: number
+  /** Some Gradle module tasks were left out to keep the answer small (a very broad search). */
+  truncated?: boolean
 }
 
 /** Identifies one script of one project; `key` is scriptKey(projectPath, script). */

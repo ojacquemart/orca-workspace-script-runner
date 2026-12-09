@@ -72,24 +72,29 @@ document.addEventListener('keydown', (event) => {
     dispatch(el)
   }
 })
-search.addEventListener('input', () => store.setQuery(search.value))
+// The worker searches Gradle module tasks (the panel does not hold them all): rescan as the person types.
+search.addEventListener('input', () => {
+  store.setQuery(search.value)
+  refreshSoon(250)
+})
 search.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     search.value = ''
     store.setQuery('')
+    refreshSoon(0)
   }
 })
 
 // Terminal open/close fires workspace.changed in bursts: rescan once things settle.
 let timer: ReturnType<typeof setTimeout> | undefined
-const refreshSoon = (): void => {
+const refreshSoon = (delay = 150): void => {
   clearTimeout(timer)
-  timer = setTimeout(() => void store.refresh(), 150)
+  timer = setTimeout(() => void store.refresh(), delay)
 }
 
 orca.plugin.on('runner.changed', (runner) => store.setRunner(runner))
 // Gradle finished (or failed) listing a build's tasks: show them.
-orca.plugin.on('gradle.changed', refreshSoon)
+orca.plugin.on('gradle.changed', () => refreshSoon())
 // Fires once on subscribe with the current context, then on each focus or terminal change.
-orca.on('workspace.changed', refreshSoon)
-orca.settings.onDidChange(refreshSoon)
+orca.on('workspace.changed', () => refreshSoon())
+orca.settings.onDidChange(() => refreshSoon())

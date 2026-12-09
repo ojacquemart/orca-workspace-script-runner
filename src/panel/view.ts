@@ -1,4 +1,5 @@
 // Pure render functions: state in, HTML string out. Every value from package.json and Gradle is escaped.
+import { filterProjects } from '../core/filter'
 import { rankFrequent, scriptKey } from '../core/runner-state'
 import type { GradleBuildInfo, RunEntry, ScriptInfo, ScriptProject } from '../core/types'
 import { ICONS, PACKAGE_MANAGER_ICONS, type IconName } from './icons'
@@ -54,21 +55,7 @@ const scriptRow = ({ project, script, running, pinned, meta }: RowOptions): stri
 const empty = (title: string, hint: string): string =>
   `<div class="c-empty"><div class="c-empty_title">${esc(title)}</div><div class="c-empty_hint">${esc(hint)}</div></div>`
 
-const matches = (needle: string, ...values: string[]): boolean => values.some((v) => v.toLowerCase().includes(needle))
-
-/** Projects with only the scripts that match the search (name, command, task group or project). */
-export const filterProjects = (projects: readonly ScriptProject[], query: string): ScriptProject[] => {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return [...projects]
-  return projects
-    .map((project) => ({
-      ...project,
-      scripts: matches(needle, project.name, project.relPath)
-        ? project.scripts
-        : project.scripts.filter((s) => matches(needle, s.name, s.command, s.group ?? ''))
-    }))
-    .filter((project) => project.scripts.length > 0)
-}
+export { filterProjects }
 
 type Marks = { running: Set<string>; pins: Set<string> }
 
@@ -145,7 +132,7 @@ const gradleBuild = (state: PanelState, build: GradleBuildInfo, nodes: ScriptPro
             <span class="c-group_name">${esc(module.name)}</span>
             <span class="c-group_desc">${esc(module.relPath)}</span>
             <span class="c-group_actions">${headButton('terminal', 'custom-open', `Run a command in ${module.name}…`, `data-project="${esc(module.path)}"`)}</span>
-            <span class="c-group_count">${module.scripts.length}</span>
+            <span class="c-group_count">${searching ? module.scripts.length : (module.taskCount ?? module.scripts.length)}</span>
           </div>
           <div class="c-group_body">${moduleOpen ? customBox(state, module) + rows(module, marks) : ''}</div>
         </section>`
@@ -172,7 +159,8 @@ const gradleBuild = (state: PanelState, build: GradleBuildInfo, nodes: ScriptPro
 const allView = (state: PanelState, marks: Marks): string => {
   const scan = state.scan
   const searching = state.query.trim() !== ''
-  const projects = filterProjects(scan?.projects ?? [], state.query)
+  // Modules carry only the tasks the worker sent (open ones, search matches, pinned and used ones).
+  const projects = filterProjects(scan?.projects ?? [], state.query).filter((p) => !searching || !p.gradle?.taskPrefix || p.scripts.length > 0)
   const items: { relPath: string; html: string }[] = projects
     .filter((project) => !project.gradle)
     .map((project) => ({ relPath: project.relPath, html: jsGroup(state, project, marks) }))
@@ -185,6 +173,9 @@ const allView = (state: PanelState, marks: Marks): string => {
     const head = wide ?? (all ? { ...all, scripts: [] } : undefined)
     if (!head) continue
     items.push({ relPath: build.relPath, html: gradleBuild(state, build, [head, ...nodes.filter((node) => node !== wide)], marks, searching) })
+  }
+  if (scan?.truncated) {
+    items.push({ relPath: '￿', html: `<div class="c-build_status">Too many matches: some module tasks are not shown. Refine the search or open a module.</div>` })
   }
   if (items.length === 0) {
     return state.query

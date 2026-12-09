@@ -25,7 +25,7 @@ const workspaceHost = (hostId: string, storage: Record<string, JsonValue> = {}, 
 
 test('scans the focused local workspace', async () => {
   const worker = await mountWorker(main, { host: workspaceHost('local') })
-  const result = await worker.request('scripts.scan')
+  const result = await worker.request('scripts.scan', {})
   assert.equal(result.notice, null)
   assert.deepEqual(result.projects.map((p) => [p.relPath, p.packageManager]), [['.', 'pnpm'], ['api', 'bun'], ['apps/web', 'pnpm']])
   assert.deepEqual(worker.refusals, [])
@@ -33,7 +33,7 @@ test('scans the focused local workspace', async () => {
 
 test('refuses to scan remote workspaces', async () => {
   const worker = await mountWorker(main, { host: workspaceHost('ssh:box') })
-  const result = await worker.request('scripts.scan')
+  const result = await worker.request('scripts.scan', {})
   assert.match(result.notice ?? '', /not supported/)
   assert.deepEqual(result.projects, [])
 })
@@ -88,7 +88,7 @@ const LISTED = (tasks: JsonValue = { '': [{ name: 'build', group: 'build', descr
 
 test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', async () => {
   const worker = await mountWorker(main, { host: workspaceHost('local', LISTED(), GRADLE_ROOT) })
-  const { projects, builds } = await worker.request('scripts.scan')
+  const { projects, builds } = await worker.request('scripts.scan', {})
   assert.deepEqual(builds.map((b) => [b.name, b.relPath, b.moduleCount, b.tasks, b.stale, b.wrapperDir !== null]), [
     ['shop', 'shop', 2, 'gradle', true, true],
     ['stray', 'stray', 0, 'gradle', true, false],
@@ -100,7 +100,7 @@ test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', 
 test('runs a Gradle task from the build folder with the wrapper, then remembers typed commands', async () => {
   const host = workspaceHost('local', LISTED(), GRADLE_ROOT, { shellSyntax: 'posix', gradleArgs: '--offline' })
   const worker = await mountWorker(main, { host })
-  const { projects } = await worker.request('scripts.scan')
+  const { projects } = await worker.request('scripts.scan', {})
   const app = projects.find((p) => p.name === ':app')!
   await worker.request('script.run', {
     workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, packageManager: 'gradle', script: 'clean build -x test',
@@ -109,16 +109,16 @@ test('runs a Gradle task from the build folder with the wrapper, then remembers 
   assert.deepEqual((host.callsOf('terminal.create') as { command: string }[]).map((c) => c.command), [
     `cd ${GRADLE_ROOT}/shop && ./gradlew :app:clean :app:build -x test --offline`
   ])
-  const rescan = await worker.request('scripts.scan')
+  const rescan = await worker.request('scripts.scan', {})
   assert.ok(rescan.projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom && s.name === 'clean build -x test'))
   await worker.request('custom.remove', { projectPath: app.path, script: 'clean build -x test' })
-  assert.ok(!(await worker.request('scripts.scan')).projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom))
+  assert.ok(!(await worker.request('scripts.scan', {})).projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom))
 })
 
 test('uses the local installation when chosen', async () => {
   const host = workspaceHost('local', LISTED(), GRADLE_ROOT, { gradleDistribution: 'local', shellSyntax: 'powershell' })
   const worker = await mountWorker(main, { host })
-  const { projects } = await worker.request('scripts.scan')
+  const { projects } = await worker.request('scripts.scan', {})
   const shop = projects.find((p) => p.name === 'shop')!
   assert.equal(shop.scripts[0].command, 'gradle build')
   await worker.request('script.run', { workspaceId: 'ws-1', projectPath: shop.path, projectName: 'shop', packageManager: 'gradle', script: 'build', gradle: shop.gradle })
@@ -127,5 +127,5 @@ test('uses the local installation when chosen', async () => {
 
 test('Gradle off: no builds', async () => {
   const worker = await mountWorker(main, { host: workspaceHost('local', {}, GRADLE_ROOT, { scanGradle: false }) })
-  assert.deepEqual((await worker.request('scripts.scan')).builds, [])
+  assert.deepEqual((await worker.request('scripts.scan', {})).builds, [])
 })
