@@ -245,7 +245,7 @@ const activate = (orca: OrcaWorkerApi): void => {
       if (!cache && !listing.has(build.dir)) listTasks(build, settings)
       const loading = listing.has(build.dir)
       const source = loading ? 'loading' : cache?.error ? 'error' : cache?.tasks ? 'gradle' : 'files'
-      projects.push(...buildNodes(build, cache?.tasks ?? build.fileTasks, gradleLabel(programFor(build, settings)), custom))
+      projects.push(...buildNodes(build, cache?.tasks ?? build.fileTasks, gradleLabel(programFor(build, settings)), custom, Boolean(cache?.tasks)))
       infos.push(
         buildInfo(build, {
           tasks: source,

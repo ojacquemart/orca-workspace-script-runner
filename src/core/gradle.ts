@@ -313,13 +313,16 @@ const customScripts = (prefix: string, launcher: string, typed: readonly string[
 /**
  * The panel nodes of one build: first the build-wide node (the root project's tasks plus every
  * module task name, run without a prefix so Gradle runs it in every module that has it), then one
- * node per module. `tasks` is what Gradle listed, or the build's fileTasks.
+ * node per module. `tasks` is what Gradle listed, or the build's fileTasks: then `fromGradle` is false
+ * and build-wide rows carry no module count, since the files cannot tell which modules a shared
+ * script applies to.
  */
 export const buildNodes = (
   build: GradleBuildDef,
   tasks: ModuleTasks,
   launcher: string,
-  custom: Readonly<Record<string, readonly string[]>> = {}
+  custom: Readonly<Record<string, readonly string[]>> = {},
+  fromGradle = true
 ): ScriptProject[] => {
   const relOf = new Map(build.modules.map((module) => [module.path, module.relPath]))
   const modulePaths = [...new Set([...build.modules.map((module) => module.path), ...Object.keys(tasks).filter(Boolean)])].sort()
@@ -334,7 +337,7 @@ export const buildNodes = (
     }
   }
   const wideId = buildNodeId(build.dir)
-  const wideScripts = [...wide.values()].sort((a, b) => byName(a.item, b.item)).map(({ item, modules }) => toScript('', launcher, item, modules))
+  const wideScripts = [...wide.values()].sort((a, b) => byName(a.item, b.item)).map(({ item, modules }) => toScript('', launcher, item, fromGradle ? modules : undefined))
   const nodes: ScriptProject[] = [
     {
       name: build.name,

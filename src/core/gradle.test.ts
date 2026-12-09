@@ -167,3 +167,9 @@ test('builds the nodes: a build-wide node with every task name and its module co
   const typed = nodes[3].scripts.find((s) => s.custom)
   assert.deepEqual([typed?.name, typed?.command], ['clean build -x test', 'gradlew :lib:clean :lib:build -x test'])
 })
+
+test('rows from the build files carry no module count', () => {
+  const [shop] = findGradleBuilds(memoryFs(WORKSPACE), '/ws', 2) as [GradleBuildDef]
+  const wide = buildNodes(shop, shop.fileTasks, 'gradlew', {}, false)[0].scripts
+  assert.equal(wide.find((s) => s.name === 'deployToTomcat')?.modules, undefined)
+})
