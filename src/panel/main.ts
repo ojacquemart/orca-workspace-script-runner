@@ -1,6 +1,6 @@
 // Wires the store to the page: paints on change, routes clicks by data-action, follows Orca events.
 import { ICONS } from './icons'
-import { createStore, type ViewTab } from './store'
+import { createStore, type PanelState, type ViewTab } from './store'
 import { renderBody, renderTabs } from './view'
 
 const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -14,12 +14,16 @@ const list = byId<HTMLElement>('list')
 byId('refresh').innerHTML = ICONS.refresh
 byId('search-icon').innerHTML = ICONS.search
 
-const store = createStore(orca.plugin.request.bind(orca.plugin), (state) => {
+const paint = (state: PanelState): void => {
   wsLabel.textContent = state.scan?.workspace?.name ?? ''
   tabs.innerHTML = renderTabs(state)
   searchBox.hidden = state.tab === 'running' || !state.scan || state.scan.notice !== null
   list.innerHTML = renderBody(state)
-})
+}
+
+const store = createStore(orca.plugin.request.bind(orca.plugin), paint)
+// First paint shows the tabs and "Scanning scripts…" before the worker answers.
+paint(store.get())
 
 /** One handler per action name; each gets the element that carries the data-* attributes. */
 const actions: Record<string, (el: HTMLElement) => unknown> = {

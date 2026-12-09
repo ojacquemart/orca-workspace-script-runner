@@ -27,6 +27,7 @@ svg { width: 100%; height: 100%; display: block; }
 .c-tabs_btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; border-radius: 4px; font-size: 12px; color: var(--orca-muted-foreground); }
 .c-tabs_btn:hover { color: var(--orca-foreground); }
 .c-tabs_btn.is-active { background: var(--orca-background); color: var(--orca-foreground); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+.c-tabs_icon { width: 13px; height: 13px; flex: none; }
 .c-tabs_count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 16px; background: #4ec9b0; color: #0b1f1b; font-weight: 600; }
 
 /* Search */

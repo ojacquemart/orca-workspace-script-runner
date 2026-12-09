@@ -122,11 +122,11 @@ const runningView = (runs: readonly RunEntry[], state: PanelState): string => {
 
 export const renderTabs = (state: PanelState): string => {
   const count = state.runner.runs.length
-  const tabs: [ViewTab, string][] = [['all', 'All'], ['frequent', 'Frequent'], ['running', 'Running']]
+  const tabs: [ViewTab, string, IconName][] = [['all', 'All', 'listTree'], ['frequent', 'Frequent', 'star'], ['running', 'Running', 'playCircle']]
   return tabs
-    .map(([id, label]) => {
+    .map(([id, label, icon]) => {
       const badge = id === 'running' && count > 0 ? `<span class="c-tabs_count">${count}</span>` : ''
-      return `<button class="c-tabs_btn${state.tab === id ? ' is-active' : ''}" role="tab" aria-selected="${state.tab === id}" data-action="tab" data-tab="${id}">${label}${badge}</button>`
+      return `<button class="c-tabs_btn${state.tab === id ? ' is-active' : ''}" role="tab" aria-selected="${state.tab === id}" data-action="tab" data-tab="${id}"><span class="c-tabs_icon">${ICONS[icon]}</span>${label}${badge}</button>`
     })
     .join('')
 }
