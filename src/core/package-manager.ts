@@ -1,5 +1,6 @@
 // Package manager detection and run-command building. Pure logic over a tiny file port.
-import type { PackageManager } from './types'
+import { gradleArgs } from './gradle'
+import type { GradleTarget, PackageManager, ShellSyntax } from './types'
 
 export type FileReader = { readText: (path: string) => string | null }
 
@@ -63,6 +64,23 @@ export const shellQuote = (value: string): string =>
 export const getRunCommand = (manager: PackageManager, script: string): string =>
   manager === 'yarn' ? `yarn ${shellQuote(script)}` : `${manager} run ${shellQuote(script)}`
 
+/** Quotes a value for PowerShell: single quotes, with embedded ones doubled. */
+export const powershellQuote = (value: string): string => `'${value.replace(/'/g, "''")}'`
+
+export const isShellSyntax = (value: unknown): value is ShellSyntax => value === 'posix' || value === 'powershell'
+
+/** Enters a folder, then runs `run`, in the syntax of the terminal's shell. */
+const inFolder = (path: string, run: string, shell: ShellSyntax): string =>
+  shell === 'powershell' ? `Set-Location -LiteralPath ${powershellQuote(path)}; ${run}` : `cd ${shellQuote(path)} && ${run}`
+
+/** The Gradle launcher as typed in the build root: the wrapper when there is one, else `gradle`. */
+export const gradleLauncher = (target: GradleTarget, shell: ShellSyntax): string =>
+  !target.wrapper ? 'gradle' : shell === 'powershell' ? '.\\gradlew.bat' : './gradlew'
+
 /** The line typed into the new terminal: enter the project folder, then run the script. */
-export const buildTerminalCommand = (projectPath: string, manager: PackageManager, script: string): string =>
-  `cd ${shellQuote(projectPath)} && ${getRunCommand(manager, script)}`
+export const buildTerminalCommand = (projectPath: string, manager: PackageManager, script: string, shell: ShellSyntax = 'posix'): string =>
+  inFolder(projectPath, getRunCommand(manager, script), shell)
+
+/** The line for a Gradle task row: enter the build root, then run the module's tasks. */
+export const buildGradleCommand = (target: GradleTarget, script: string, shell: ShellSyntax = 'posix'): string =>
+  inFolder(target.rootPath, `${gradleLauncher(target, shell)} ${gradleArgs(target.taskPrefix, script)}`, shell)

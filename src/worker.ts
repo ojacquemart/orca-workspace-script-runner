@@ -2,7 +2,7 @@
 // Runs, usage counts and pins live in orca.storage, so a worker restart keeps them.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { nodeFs } from './core/node-fs'
-import { buildTerminalCommand, isPackageManager } from './core/package-manager'
+import { buildGradleCommand, buildTerminalCommand, isPackageManager, isShellSyntax } from './core/package-manager'
 import { recordUsage, scriptKey, togglePin } from './core/runner-state'
 import { scanProjects } from './core/scanner'
 import type { RunEntry, RunnerState, ScanResult, UsageEntry, WorkspaceInfo } from './core/types'
@@ -22,6 +22,8 @@ const readSettings = async (orca: OrcaWorkerApi) => {
   const fallback = settings.defaultPackageManager
   return {
     fallback: isPackageManager(fallback) ? fallback : 'npm',
+    shell: isShellSyntax(settings.shellSyntax) ? settings.shellSyntax : 'posix',
+    gradle: settings.scanGradle !== false,
     depth: clampInt(settings.scanDepth, 0, 4, 2),
     frequentLimit: clampInt(settings.frequentlyRunCount, 0, 20, 5)
   } as const
@@ -125,7 +127,7 @@ const activate = (orca: OrcaWorkerApi): void => {
     const settings = await readSettings(orca)
     const { workspace, notice } = await resolveWorkspace(orca)
     const projects =
-      workspace && !notice ? scanProjects(nodeFs, workspace.path, { depth: settings.depth, fallback: settings.fallback }) : []
+      workspace && !notice ? scanProjects(nodeFs, workspace.path, { depth: settings.depth, fallback: settings.fallback, gradle: settings.gradle }) : []
     return { workspace, projects, notice, frequentLimit: settings.frequentLimit }
   })
 
@@ -138,13 +140,20 @@ const activate = (orca: OrcaWorkerApi): void => {
       await focusQuietly(orca, running.terminalId)
       return publish(orca)
     }
+    const { shell } = await readSettings(orca)
+    const command = input.gradle
+      ? buildGradleCommand(input.gradle, input.script, shell)
+      : input.packageManager === 'gradle'
+        ? null
+        : buildTerminalCommand(input.projectPath, input.packageManager, input.script, shell)
+    if (!command) throw new Error(`No Gradle build found for ${input.projectName}.`)
     await startRun(orca, {
       key,
       workspaceId: input.workspaceId,
       projectPath: input.projectPath,
       projectName: input.projectName,
       script: input.script,
-      command: buildTerminalCommand(input.projectPath, input.packageManager, input.script)
+      command
     })
     return publish(orca)
   })

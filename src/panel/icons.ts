@@ -1,5 +1,5 @@
 // SVG icons copied from the VS Code extension (resources/icons), so both look the same.
-import type { PackageManager } from '../core/types'
+import type { Tool } from '../core/types'
 
 export const ICONS = {
   play: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"> <path fill="#4EC9B0" d="M4 2v12l10-6L4 2z"/> </svg>',
@@ -20,9 +20,10 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS
 
-export const PACKAGE_MANAGER_ICONS: Record<PackageManager, string> = {
+export const PACKAGE_MANAGER_ICONS: Record<Tool, string> = {
   npm: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="2" fill="#CB3837"/> <path d="M5 17V7h7v10h-2.5V9.5H7v7.5H5zm9.5 0V7H19v10h-2.5V9.5H15v7.5h-.5z" fill="white"/> </svg>',
   pnpm: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <path d="M12 2L2 7v10l10 5 10-5V7L12 2z" fill="#F9AD00"/> <path d="M12 2L2 7l10 5 10-5-10-5z" fill="#F9AD00"/> <path d="M12 12v10l10-5V7l-10 5z" fill="#C28000"/> <path d="M2 7l10 5v10L2 17V7z" fill="#E09500"/> </svg>',
   yarn: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" fill="#2C8EBB"/> <path d="M12 6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4z" fill="white"/> <circle cx="12" cy="12" r="2" fill="white"/> </svg>',
-  bun: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="4" fill="#FBF0DF"/> <path d="M6 8h4v8H6V8zm8 0h4v8h-4V8z" fill="#14151A"/> <path d="M10 10h4v4h-4v-4z" fill="#14151A"/> </svg>'
+  bun: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="4" fill="#FBF0DF"/> <path d="M6 8h4v8H6V8zm8 0h4v8h-4V8z" fill="#14151A"/> <path d="M10 10h4v4h-4v-4z" fill="#14151A"/> </svg>',
+  gradle: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="4" fill="#02303A"/> <path d="M16.5 8.2A5 5 0 1 0 17 12h-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" fill="none"/> </svg>'
 }

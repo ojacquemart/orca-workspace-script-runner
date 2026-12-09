@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.1.0",
-  "description": "Find and run package.json scripts of the focused workspace, with monorepo support and package manager detection.",
+  "version": "0.2.0",
+  "description": "Find and run package.json scripts and Gradle tasks of the focused workspace, with monorepo support and package manager detection.",
   "cover": {
     "path": "resources/cover.png",
     "alt": "Workspace Script Runner for Orca: the sidebar panel listing the scripts of a pnpm monorepo"
@@ -56,6 +56,28 @@
           "yarn",
           "pnpm",
           "bun"
+        ]
+      },
+      {
+        "key": "scanGradle",
+        "title": "Gradle builds",
+        "description": "List Gradle builds (settings.gradle or build.gradle) with common tasks for the root project and each module.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "shellSyntax",
+        "title": "Terminal shell syntax",
+        "description": "How commands are typed into the new terminal: POSIX (bash, zsh, Git Bash) or PowerShell.",
+        "type": "string",
+        "default": "posix",
+        "enum": [
+          "posix",
+          "powershell"
+        ],
+        "enumLabels": [
+          "POSIX (bash, zsh, Git Bash)",
+          "PowerShell"
         ]
       },
       {

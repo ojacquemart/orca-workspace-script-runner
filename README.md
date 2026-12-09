@@ -28,6 +28,7 @@
 ## ✨ Features
 
 - 📦 **Monorepo aware**: lists the workspace root and every sub-folder with a `package.json` (depth configurable)
+- 🐘 **Gradle builds**: the root project and every module from `settings.gradle(.kts)`, with `build`, `test`, `clean`, `check` (plus `bootRun` for Spring Boot and `run` for `application`), run through the wrapper when there is one
 - 🔍 **Package manager detection**: npm, pnpm, yarn, bun, from the `packageManager` field or the nearest lock file
 - ⚡ **One-click run**: click a script to run it in a new Orca terminal; click it again to jump to that terminal
 - 🔎 **Search**: filter by script name, command or project as you type
@@ -90,6 +91,8 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 | --- | --- | --- |
 | Default package manager | Used when neither a `packageManager` field nor a lock file is found (`auto` = npm) | `auto` |
 | Folder scan depth | Folder levels below the workspace root searched for `package.json` (0 = root only, max 4) | `2` |
+| Gradle builds | List Gradle builds and their modules with common tasks | on |
+| Terminal shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
 | Frequently run count | Scripts in the Frequent tab, pinned ones excluded (max 20) | `5` |
 
 Folders `node_modules`, `dist`, `build`, `out`, `coverage`, `vendor`, `tmp`, `target` and hidden folders are never scanned.
@@ -103,6 +106,14 @@ Folders `node_modules`, `dist`, `build`, `out`, `coverage`, `vendor`, `tmp`, `ta
 3. The **Default package manager** setting.
 
 Scripts run as `cd <project> && <pm> run <script>` (`yarn <script>` for yarn).
+
+### Gradle
+
+A folder with `settings.gradle(.kts)` or `build.gradle(.kts)` is a Gradle build. Its modules come from the
+`include` statements of the settings file; when the settings compute their includes, sub-folders (two levels)
+with a build file are listed instead. The task list is static, read from the build files without running
+Gradle. Tasks run from the build root as `cd <root> && ./gradlew :module:task` (`gradle` when there is no
+wrapper; `Set-Location -LiteralPath '<root>'; .\gradlew.bat :module:task` with PowerShell syntax).
 
 ## 🔐 Permissions
 

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildTerminalCommand, getRunCommand, parsePackageManagerField, shellQuote } from './package-manager'
+import { buildGradleCommand, buildTerminalCommand, getRunCommand, parsePackageManagerField, powershellQuote, shellQuote } from './package-manager'
 
 test('builds the run command per package manager', () => {
   assert.equal(getRunCommand('npm', 'dev'), 'npm run dev')
@@ -19,4 +19,16 @@ test('reads the packageManager field', () => {
   assert.equal(parsePackageManagerField('pnpm@9.1.0'), 'pnpm')
   assert.equal(parsePackageManagerField('deno@2'), null)
   assert.equal(parsePackageManagerField(undefined), null)
+})
+
+test('builds PowerShell commands', () => {
+  assert.equal(powershellQuote("C:/it's"), "'C:/it''s'")
+  assert.equal(buildTerminalCommand('C:/a b', 'npm', 'dev', 'powershell'), "Set-Location -LiteralPath 'C:/a b'; npm run dev")
+})
+
+test('builds Gradle commands from the build root', () => {
+  const app = { rootPath: 'C:/repo', taskPrefix: ':app:', wrapper: true }
+  assert.equal(buildGradleCommand(app, 'clean build'), 'cd C:/repo && ./gradlew :app:clean :app:build')
+  assert.equal(buildGradleCommand(app, 'test', 'powershell'), "Set-Location -LiteralPath 'C:/repo'; .\\gradlew.bat :app:test")
+  assert.equal(buildGradleCommand({ ...app, taskPrefix: '', wrapper: false }, 'build'), 'cd C:/repo && gradle build')
 })

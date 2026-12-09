@@ -57,3 +57,21 @@ test('ignores broken package.json files', () => {
   const fs = memoryFs({ '/repo/package.json': '{ not json', '/repo/ok/package.json': pkg({ a: 'a' }) })
   assert.deepEqual(scanProjects(fs, '/repo', { depth: 1, fallback: 'npm' }).map((p) => p.name), ['ok'])
 })
+
+test('lists Gradle builds next to package.json projects and skips walking inside them', () => {
+  const fs = memoryFs({
+    '/repo/package.json': pkg({ lint: 'eslint .' }),
+    '/repo/settings.gradle': `include 'api'`,
+    '/repo/api/build.gradle': '',
+    '/repo/api/frontend/package.json': pkg({ dev: 'vite' }),
+    '/repo/api/nested/settings.gradle': `include 'ignored'`
+  })
+  const projects = scanProjects(fs, '/repo', { depth: 3, fallback: 'npm' })
+  assert.deepEqual(projects.map((p) => [p.relPath, p.packageManager]), [
+    ['.', 'gradle'],
+    ['.', 'npm'],
+    ['api', 'gradle'],
+    ['api/frontend', 'npm']
+  ])
+  assert.deepEqual(scanProjects(fs, '/repo', { depth: 3, fallback: 'npm', gradle: false }).map((p) => p.packageManager), ['npm', 'npm'])
+})

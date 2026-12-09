@@ -2,14 +2,19 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 
-const ROOT = new URL('./fixtures/monorepo', import.meta.url).pathname
+/** A fixture folder as a file path; drops the leading slash of '/C:/...' on Windows. */
+const fixture = (name: string): string =>
+  decodeURIComponent(new URL(`./fixtures/${name}`, import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1')
+const ROOT = fixture('monorepo')
+const GRADLE_ROOT = fixture('gradle')
 
-const workspaceHost = (hostId: string, storage = {}) =>
+const workspaceHost = (hostId: string, storage = {}, path = ROOT, settings = {}) =>
   mockHost({
     storage,
+    settings,
     results: {
       'workspace.readContext': { workspaceId: 'ws-1', branch: 'main', displayName: 'monorepo', terminals: [] },
-      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'monorepo', path: ROOT, branch: 'main', hostId }], truncated: false },
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'monorepo', path, branch: 'main', hostId }], truncated: false },
       'terminal.create': { terminalId: 'term-9' },
       'terminal.list': { terminals: [{ id: 'term-9' }], truncated: false },
       'terminal.focus': { focused: true },
@@ -69,4 +74,28 @@ test('pins and clears usage', async () => {
   assert.deepEqual((await worker.request('script.pin', { key: 'k', pinned: true })).pins, ['k'])
   assert.deepEqual((await worker.request('script.pin', { key: 'k', pinned: false })).pins, [])
   assert.deepEqual((await worker.request('usage.clear', {})).usage, [])
+})
+
+test('scans a Gradle build: root project, then modules with their plugin tasks', async () => {
+  const worker = await mountWorker(main, { host: workspaceHost('local', {}, GRADLE_ROOT) })
+  const { projects } = await worker.request('scripts.scan')
+  assert.deepEqual(projects.map((p) => [p.name, p.relPath, p.packageManager]), [
+    ['shop', '.', 'gradle'],
+    [':app', 'app', 'gradle'],
+    [':libs:core', 'libs/core', 'gradle']
+  ])
+  assert.ok(projects[1].scripts.some((s) => s.name === 'bootRun'))
+  assert.ok(projects[2].scripts.some((s) => s.name === 'run'))
+})
+
+test('runs a Gradle task from the build root, in the configured shell syntax', async () => {
+  const host = workspaceHost('local', {}, ROOT, { shellSyntax: 'powershell' })
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', {
+    workspaceId: 'ws-1', projectPath: '/repo/app/build.gradle.kts', projectName: ':app', packageManager: 'gradle', script: 'test',
+    gradle: { rootPath: '/repo', taskPrefix: ':app:', wrapper: true }
+  })
+  assert.deepEqual(host.callsOf('terminal.create'), [
+    { workspaceId: 'ws-1', title: 'test · :app', command: "Set-Location -LiteralPath '/repo'; .\\gradlew.bat :app:test" }
+  ])
 })

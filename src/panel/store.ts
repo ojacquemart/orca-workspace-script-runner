@@ -58,7 +58,8 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
         projectPath,
         projectName: project.name,
         packageManager: project.packageManager,
-        script
+        script,
+        ...(project.gradle ? { gradle: project.gradle } : {})
       })
     )
   }
