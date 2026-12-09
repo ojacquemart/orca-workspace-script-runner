@@ -32,7 +32,8 @@
 - 🔍 **Package manager detection**: npm, pnpm, yarn, bun, from the `packageManager` field or the nearest lock file
 - ⚡ **One-click run**: click a script to run it in a new Orca terminal; click it again to jump to that terminal
 - 🔎 **Search**: filter by script name, command or project as you type
-- 📋 **Running tab**: every script started from the panel, with focus, restart and stop
+- 📋 **Running tab**: every script started from the panel, with focus, restart and stop; finished runs show ✓ or ✗ with their exit code and duration
+- 🔔 **Notifications**: a desktop notification when a script or Gradle task ends (always, only failures, or never)
 - 🕘 **Frequent tab**: your most-run scripts, with run counts you can reset
 - ⭐ **Pin**: keep favourite scripts at the top of the Frequent tab
 - 🎨 **Theme aware**: follows Orca's light and dark themes; icons match the VS Code extension
@@ -95,6 +96,7 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 | Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |
 | Gradle: Extra arguments | Added to every Gradle run and task listing, e.g. `--offline` | empty |
 | Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
+| General: Notify when a script finishes | `Always`, `Only failures` or `Never` | `Always` |
 | General: Folder scan depth | Folder levels below the workspace root searched for `package.json` and Gradle builds (0 = root only, max 4) | `2` |
 | General: Frequently run count | Scripts in the Frequent tab, pinned ones excluded (max 20) | `5` |
 
@@ -140,6 +142,14 @@ With **Gradle: Distribution** set to *Local installation*, or for a build withou
 **Gradle: Local installation** (a Gradle home or executable) or `gradle` from the PATH.
 **Gradle: Extra arguments** are added to every run and to the task listing.
 
+### Knowing when a run ends
+
+Orca does not tell plugins when a terminal's command ends, so every command ends with a marker:
+`…; echo "[script-runner] exit $?"` (PowerShell: `…; Write-Host "[script-runner] exit $([int]$LASTEXITCODE)"`).
+While runs started from the panel are going, the worker reads their terminal's last lines every 2.5 seconds;
+when the marker shows up, the run turns ✓ or ✗ (exit code, duration) and a notification follows. A finished
+run stays listed until you close its terminal (■); clicking it runs it again.
+
 ## 🔐 Permissions
 
 | Capability | Why the plugin needs it |
@@ -147,6 +157,8 @@ With **Gradle: Distribution** set to *Local installation*, or for a build withou
 | `workspace:read` | Find the focused workspace and its folder; list terminals to know which runs are still alive |
 | `workspace:write` | Focus a script's terminal |
 | `terminal:send` | Open a terminal that runs the script, and close it on stop or restart |
+| `terminal:read` | Read the last lines of a script's terminal to see when it finished, and how |
+| `notifications:show` | Tell you when a script finished |
 | `storage:own` | Keep runs, run counts, pins, typed Gradle commands and Gradle task lists |
 | `settings:own` | Read the settings above |
 

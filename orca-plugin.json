@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
@@ -110,6 +110,23 @@
         ]
       },
       {
+        "key": "notifyOnFinish",
+        "title": "General: Notify when a script finishes",
+        "description": "Shows a desktop notification when a script or Gradle task started from the panel ends.",
+        "type": "string",
+        "default": "always",
+        "enum": [
+          "always",
+          "failures",
+          "never"
+        ],
+        "enumLabels": [
+          "Always",
+          "Only failures",
+          "Never"
+        ]
+      },
+      {
         "key": "scanDepth",
         "title": "General: Folder scan depth",
         "description": "How many folder levels below the workspace root are searched for package.json files and Gradle builds (0 = root only).",
@@ -144,6 +161,12 @@
     },
     {
       "kind": "settings:own"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "notifications:show"
     }
   ]
 }

@@ -43,7 +43,7 @@ test('runs a script in a new terminal, then focuses it instead of running twice'
   const worker = await mountWorker(main, { host })
   const input = { workspaceId: 'ws-1', projectPath: '/repo/web', projectName: 'web', packageManager: 'pnpm' as const, script: 'dev' }
   const state = await worker.request('script.run', input)
-  assert.deepEqual(host.callsOf('terminal.create'), [{ workspaceId: 'ws-1', title: 'dev · web', command: 'cd /repo/web && pnpm run dev' }])
+  assert.deepEqual(host.callsOf('terminal.create'), [{ workspaceId: 'ws-1', title: 'dev · web', command: 'cd /repo/web && pnpm run dev; echo "[script-runner] exit $?"' }])
   assert.deepEqual(state.runs.map((r) => r.terminalId), ['term-9'])
   assert.equal(state.usage[0].count, 1)
 
@@ -107,7 +107,7 @@ test('runs a Gradle task from the build folder with the wrapper, then remembers 
     gradle: app.gradle, custom: true
   })
   assert.deepEqual((host.callsOf('terminal.create') as { command: string }[]).map((c) => c.command), [
-    `cd ${GRADLE_ROOT}/shop && ./gradlew :app:clean :app:build -x test --offline`
+    `cd ${GRADLE_ROOT}/shop && ./gradlew :app:clean :app:build -x test --offline; echo "[script-runner] exit $?"`
   ])
   const rescan = await worker.request('scripts.scan', {})
   assert.ok(rescan.projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom && s.name === 'clean build -x test'))
@@ -122,10 +122,42 @@ test('uses the local installation when chosen', async () => {
   const shop = projects.find((p) => p.name === 'shop')!
   assert.equal(shop.scripts[0].command, 'gradle build')
   await worker.request('script.run', { workspaceId: 'ws-1', projectPath: shop.path, projectName: 'shop', packageManager: 'gradle', script: 'build', gradle: shop.gradle })
-  assert.deepEqual((host.callsOf('terminal.create') as { command: string }[]).map((c) => c.command), [`Set-Location -LiteralPath '${GRADLE_ROOT}/shop'; gradle build`])
+  assert.deepEqual((host.callsOf('terminal.create') as { command: string }[]).map((c) => c.command), [
+    `Set-Location -LiteralPath '${GRADLE_ROOT}/shop'; gradle build; Write-Host "[script-runner] exit $([int]$LASTEXITCODE)"`
+  ])
 })
 
 test('Gradle off: no builds', async () => {
   const worker = await mountWorker(main, { host: workspaceHost('local', {}, GRADLE_ROOT, { scanGradle: false }) })
   assert.deepEqual((await worker.request('scripts.scan', {})).builds, [])
+})
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+test('notices the end marker: run finished, notification shown, a click runs it again', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'main', displayName: 'monorepo', terminals: [] },
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'monorepo', path: ROOT, branch: 'main', hostId: 'local' }], truncated: false },
+      'terminal.create': { terminalId: 'term-9' },
+      'terminal.list': { terminals: [{ id: 'term-9' }], truncated: false },
+      'terminal.focus': { focused: true },
+      'terminal.close': { closed: true },
+      'terminal.read': { lines: ['$ cd /repo/web && pnpm run build; echo "[script-runner] exit $?"', 'done', '[script-runner] exit 2', '$ '], truncated: false },
+      'notifications.show': { delivered: true }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const input = { workspaceId: 'ws-1', projectPath: '/repo/web', projectName: 'web', packageManager: 'pnpm' as const, script: 'build' }
+  await worker.request('script.run', input)
+  await sleep(3000)
+  const [run] = (await worker.request('runner.state')).runs
+  assert.equal(run.exitCode, 2)
+  assert.ok(run.finishedAt !== undefined)
+  assert.deepEqual(host.callsOf('notifications.show').map((c) => (c as { title: string }).title), ['❌ build failed'])
+  assert.deepEqual(worker.refusals, [])
+  // Finished: running it again closes the old terminal and opens a new one.
+  await worker.request('script.run', input)
+  assert.equal(host.callsOf('terminal.close').length, 1)
+  assert.equal(host.callsOf('terminal.create').length, 2)
 })

@@ -88,8 +88,12 @@ export type ScriptRef = { key: string; projectPath: string; projectName: string;
 export type RunEntry = ScriptRef & {
   terminalId: string
   workspaceId: string
+  /** The command typed into the terminal, end marker included (see core/run-status.ts). */
   command: string
   startedAt: number
+  /** Set once the end marker shows up in the terminal. */
+  finishedAt?: number
+  exitCode?: number
 }
 
 export type UsageEntry = ScriptRef & { count: number; lastRunAt: number }

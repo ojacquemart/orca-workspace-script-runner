@@ -17,12 +17,16 @@ import {
   isShellSyntax,
   type GradleProgram
 } from './core/package-manager'
+import { finishNotice, findExitCode, isFinished, isNotifyWhen, withExitMarker } from './core/run-status'
 import { recordUsage, scriptKey, togglePin } from './core/runner-state'
 import { scanProjects } from './core/scanner'
 import type { GradleBuildInfo, RunEntry, RunnerState, ScanResult, ScriptProject, UsageEntry, WorkspaceInfo } from './core/types'
 
 const STORE = { runs: 'runs', usage: 'usage', pins: 'pins', custom: 'customCommands' } as const
 const tasksKey = (buildId: string): string => `gradleTasks:${buildId}`
+
+/** How often the terminals of unfinished runs are read for their end marker. */
+const WATCH_INTERVAL_MS = 2500
 
 /** Gradle is stopped when listing tasks takes longer than this. */
 const LIST_TIMEOUT_MS = 5 * 60 * 1000
@@ -56,6 +60,7 @@ const readSettings = async (orca: OrcaWorkerApi) => {
   return {
     fallback: isPackageManager(fallback) ? fallback : 'npm',
     shell: isShellSyntax(settings.shellSyntax) ? settings.shellSyntax : 'posix',
+    notify: isNotifyWhen(settings.notifyOnFinish) ? settings.notifyOnFinish : 'always',
     gradle: settings.scanGradle !== false,
     distribution: settings.gradleDistribution === 'local' ? 'local' : 'wrapper',
     localGradle: text(settings.gradleLocalPath).trim(),
@@ -160,7 +165,69 @@ const removeRun = async (orca: OrcaWorkerApi, key: string): Promise<void> => {
   await orca.storage.set(STORE.runs, runs.filter((run) => run.key !== key))
 }
 
+/**
+ * Reads the last lines of every unfinished run's terminal every few seconds, only while there are
+ * such runs. A run whose end marker shows up gets its exit code, a notification, and panels hear it.
+ */
+const createWatcher = (orca: OrcaWorkerApi) => {
+  let timer: ReturnType<typeof setInterval> | undefined
+  let busy = false
+
+  const stop = (): void => {
+    if (timer !== undefined) clearInterval(timer)
+    timer = undefined
+  }
+
+  const tick = async (): Promise<void> => {
+    if (busy) return
+    busy = true
+    try {
+      const runs = await liveRuns(orca)
+      const pending = runs.filter((run) => !isFinished(run))
+      if (pending.length === 0) return stop()
+      const finished: RunEntry[] = []
+      for (const run of pending) {
+        try {
+          const { lines } = await orca.host.call('terminal.read', { terminalId: run.terminalId, maxLines: 40 })
+          const exitCode = findExitCode(lines)
+          if (exitCode !== null) finished.push({ ...run, exitCode, finishedAt: Date.now() })
+        } catch (error) {
+          orca.log(`reading terminal ${run.terminalId} failed: ${String(error)}`)
+        }
+      }
+      if (finished.length === 0) return
+      // Re-read: a run may have been stopped or restarted while terminals were being read.
+      const current = await readList<RunEntry>(orca, STORE.runs)
+      const done = new Map(finished.map((run) => [run.terminalId, run]))
+      await orca.storage.set(STORE.runs, current.map((run) => done.get(run.terminalId) ?? run))
+      const { notify } = await readSettings(orca)
+      for (const run of finished) {
+        if (!current.some((item) => item.terminalId === run.terminalId)) continue
+        const notice = finishNotice(run, notify)
+        if (notice) await orca.host.call('notifications.show', notice).catch((error) => orca.log(`notification failed: ${String(error)}`))
+      }
+      await publish(orca)
+    } finally {
+      busy = false
+    }
+  }
+
+  return {
+    /** Starts watching if it is not already. */
+    start: (): void => {
+      if (timer !== undefined) return
+      timer = setInterval(() => void tick().catch((error) => orca.log(`watch failed: ${String(error)}`)), WATCH_INTERVAL_MS)
+      // Never keeps the worker process (or a test run) alive on its own.
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+    }
+  }
+}
+
 const activate = (orca: OrcaWorkerApi): void => {
+  const watcher = createWatcher(orca)
+  // Runs started before a worker restart are still watched.
+  watcher.start()
+
   /** Builds of the last scan, by id, so runs and refreshes find their folder and wrapper. */
   const builds = new Map<string, GradleBuildDef>()
   /** Builds whose tasks Gradle is listing right now. */
@@ -277,11 +344,13 @@ const activate = (orca: OrcaWorkerApi): void => {
     const script = input.script.trim()
     if (!script) return publish(orca)
     const key = scriptKey(input.projectPath, script)
-    const running = await findRun(orca, key)
-    if (running) {
-      await focusQuietly(orca, running.terminalId)
+    const previous = await findRun(orca, key)
+    if (previous && !isFinished(previous)) {
+      await focusQuietly(orca, previous.terminalId)
       return publish(orca)
     }
+    // Finished: run it again in a fresh terminal, replacing the old one.
+    if (previous) await closeQuietly(orca, previous.terminalId)
     const settings = await readSettings(orca)
     let command: string
     if (input.gradle) {
@@ -298,7 +367,15 @@ const activate = (orca: OrcaWorkerApi): void => {
     } else {
       command = buildTerminalCommand(input.projectPath, input.packageManager, script, settings.shell)
     }
-    await startRun(orca, { key, workspaceId: input.workspaceId, projectPath: input.projectPath, projectName: input.projectName, script, command })
+    await startRun(orca, {
+      key,
+      workspaceId: input.workspaceId,
+      projectPath: input.projectPath,
+      projectName: input.projectName,
+      script,
+      command: withExitMarker(command, settings.shell)
+    })
+    watcher.start()
     return publish(orca)
   })
 
@@ -313,7 +390,9 @@ const activate = (orca: OrcaWorkerApi): void => {
     const run = await findRun(orca, key)
     if (!run) return publish(orca)
     await closeQuietly(orca, run.terminalId)
-    await startRun(orca, run)
+    const { finishedAt: _finishedAt, exitCode: _exitCode, ...again } = run
+    await startRun(orca, again)
+    watcher.start()
     return publish(orca)
   })
 

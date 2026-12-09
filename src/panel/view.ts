@@ -1,5 +1,6 @@
 // Pure render functions: state in, HTML string out. Every value from package.json and Gradle is escaped.
 import { filterProjects } from '../core/filter'
+import { formatDuration } from '../core/run-status'
 import { rankFrequent, scriptKey } from '../core/runner-state'
 import type { GradleBuildInfo, RunEntry, ScriptInfo, ScriptProject } from '../core/types'
 import { ICONS, PACKAGE_MANAGER_ICONS, type IconName } from './icons'
@@ -28,26 +29,37 @@ const tooltip = (project: ScriptProject, script: ScriptInfo): string => {
   return lines.filter(Boolean).join('\n')
 }
 
-type RowOptions = { project: ScriptProject; script: ScriptInfo; running: boolean; pinned: boolean; meta?: string }
+type RowOptions = { project: ScriptProject; script: ScriptInfo; run?: RunEntry; pinned: boolean; meta?: string }
 
-const scriptRow = ({ project, script, running, pinned, meta }: RowOptions): string => {
+/** How a finished run ended, for the row: "✓ 2m 13s" or "✗ exit 1 · 2m 13s". */
+const outcome = (run: RunEntry): string => {
+  const took = formatDuration((run.finishedAt ?? run.startedAt) - run.startedAt)
+  return run.exitCode === 0 ? `✓ ${took}` : `✗ exit ${run.exitCode} · ${took}`
+}
+
+const scriptRow = ({ project, script, run, pinned, meta }: RowOptions): string => {
   const key = scriptKey(project.path, script.name)
   const data = `data-key="${esc(key)}" data-project="${esc(project.path)}" data-script="${esc(script.name)}"`
   const label = `${script.name} (${project.name})`
-  const runControls = running
+  const finished = run?.finishedAt !== undefined
+  const failed = finished && run?.exitCode !== 0
+  const runControls = run
     ? iconButton('terminal', 'focus', `Focus terminal: ${label}`, data) +
-      iconButton('reload', 'restart', `Restart ${label}`, data) +
-      iconButton('stop', 'stop', `Stop ${label}`, data)
+      iconButton('reload', 'restart', finished ? `Run ${label} again` : `Restart ${label}`, data) +
+      iconButton('stop', 'stop', finished ? `Close the terminal of ${label}` : `Stop ${label}`, data)
     : iconButton('play', 'run', `Run ${label}`, data)
   const pinButton = iconButton('star', 'pin', pinned ? `Unpin ${label}` : `Pin ${label}`, `${data} data-pinned="${pinned}"`, pinned ? 'is-pinned' : '')
-  const forget = script.custom && !running ? iconButton('close', 'custom-remove', `Forget ${label}`, data) : ''
+  const forget = script.custom && !run ? iconButton('close', 'custom-remove', `Forget ${label}`, data) : ''
+  const state = !run ? '' : !finished ? ' is-running' : failed ? ' is-running is-failed' : ' is-running is-done'
+  const icon = !run ? ICONS.play : !finished ? ICONS.pause : failed ? ICONS.cross : ICONS.check
+  const shownMeta = [meta, run && finished ? outcome(run) : ''].filter(Boolean).join(' · ')
   return `
-    <div class="c-row${running ? ' is-running' : ''}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
+    <div class="c-row${state}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
       title="${esc(tooltip(project, script))}">
-      <span class="c-row_icon">${running ? ICONS.pause : ICONS.play}</span>
+      <span class="c-row_icon">${icon}</span>
       <span class="c-row_name">${esc(script.name)}</span>
       <span class="c-row_desc">${esc(describe(project, script))}</span>
-      ${meta ? `<span class="c-row_meta">${esc(meta)}</span>` : ''}
+      ${shownMeta ? `<span class="c-row_meta">${esc(shownMeta)}</span>` : ''}
       <span class="c-row_actions">${runControls}${forget}${pinButton}</span>
     </div>`
 }
@@ -57,13 +69,13 @@ const empty = (title: string, hint: string): string =>
 
 export { filterProjects }
 
-type Marks = { running: Set<string>; pins: Set<string> }
+type Marks = { runs: Map<string, RunEntry>; pins: Set<string> }
 
 const rows = (project: ScriptProject, marks: Marks): string =>
   project.scripts
     .map((script) => {
       const key = scriptKey(project.path, script.name)
-      return scriptRow({ project, script, running: marks.running.has(key), pinned: marks.pins.has(key) })
+      return scriptRow({ project, script, run: marks.runs.get(key), pinned: marks.pins.has(key) })
     })
     .join('')
 
@@ -196,7 +208,7 @@ const placeOf = (state: PanelState, project: ScriptProject): string => {
   return project.gradle.taskPrefix ? `${build?.name ?? 'gradle'} ${project.name}` : project.name
 }
 
-const frequentView = (state: PanelState, running: Set<string>): string => {
+const frequentView = (state: PanelState, runs: Map<string, RunEntry>): string => {
   const scan = state.scan
   const projects = filterProjects(scan?.projects ?? [], state.query)
   const rows = rankFrequent(projects, state.runner.usage, state.runner.pins, scan?.frequentLimit ?? 5)
@@ -208,7 +220,7 @@ const frequentView = (state: PanelState, running: Set<string>): string => {
       return scriptRow({
         project: row.project,
         script,
-        running: running.has(row.key),
+        run: runs.get(row.key),
         pinned: row.pinned,
         meta: row.count > 0 ? `${place} · ×${row.count}` : place
       })
@@ -229,13 +241,14 @@ const runningView = (runs: readonly RunEntry[], state: PanelState): string => {
     .map((run) => {
       const project = projectOf(run)
       const script = project.scripts.find((s) => s.name === run.script) ?? { name: run.script, command: run.command }
-      return scriptRow({ project, script, running: true, pinned: pins.has(run.key), meta: placeOf(state, project) })
+      return scriptRow({ project, script, run, pinned: pins.has(run.key), meta: placeOf(state, project) })
     })
     .join('')}</div>`
 }
 
 export const renderTabs = (state: PanelState): string => {
-  const count = state.runner.runs.length
+  // The badge counts what still runs; finished runs stay listed until their terminal is closed.
+  const count = state.runner.runs.filter((run) => run.finishedAt === undefined).length
   const tabs: [ViewTab, string, IconName][] = [['all', 'All', 'listTree'], ['frequent', 'Frequent', 'star'], ['running', 'Running', 'playCircle']]
   return tabs
     .map(([id, label, icon]) => {
@@ -254,9 +267,9 @@ export const renderBody = (state: PanelState): string => {
       : ''
   if (state.loading) return `<div class="c-empty"><div class="c-empty_hint">Scanning scripts…</div></div>`
   if (!state.scan || state.scan.notice) return notice
-  const running = new Set(state.runner.runs.map((r) => r.key))
+  const runs = new Map(state.runner.runs.map((r) => [r.key, r]))
   const pins = new Set(state.runner.pins)
   const body =
-    state.tab === 'all' ? allView(state, { running, pins }) : state.tab === 'frequent' ? frequentView(state, running) : runningView(state.runner.runs, state)
+    state.tab === 'all' ? allView(state, { runs, pins }) : state.tab === 'frequent' ? frequentView(state, runs) : runningView(state.runner.runs, state)
   return notice + body
 }

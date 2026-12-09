@@ -88,13 +88,14 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     )
   }
 
-  const runningKey = (key: string): boolean => state.runner.runs.some((r) => r.key === key)
+  /** Still running (not finished): a row click focuses its terminal instead of running it again. */
+  const runningKey = (key: string): boolean => state.runner.runs.some((r) => r.key === key && r.finishedAt === undefined)
 
   return {
     get: (): PanelState => state,
     refresh,
     run,
-    /** Row click: focus the terminal of a running script, run an idle one. */
+    /** Row click: focus the terminal of a running script, run an idle or finished one. */
     activate: (key: string, projectPath: string, script: string) =>
       runningKey(key) ? mutate(() => request('script.focus', { key })) : run(projectPath, script),
     stop: (key: string) => mutate(() => request('script.stop', { key })),
