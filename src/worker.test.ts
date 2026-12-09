@@ -80,7 +80,10 @@ test('pins and clears usage', async () => {
 /** Saved task lists for every fixture build, so the tests never start Gradle. */
 const LISTED = (tasks: JsonValue = { '': [{ name: 'build', group: 'build', description: '' }] }) =>
   Object.fromEntries(
-    ['shop', 'stray', 'tools'].map((name) => [`gradleTasks:${GRADLE_ROOT}/${name}`, { fingerprint: 'old', listedAt: 1, tasks, error: null }])
+    ['shop', 'stray', 'tools'].flatMap((name) => [
+      [`gradleTasks:${GRADLE_ROOT}/${name}`, { fingerprint: 'old', listedAt: 1, error: null, chunks: 1 }],
+      [`gradleTasks:${GRADLE_ROOT}/${name}#0`, JSON.stringify(tasks)]
+    ])
   ) as Record<string, JsonValue>
 
 test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', async () => {

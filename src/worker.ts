@@ -2,6 +2,7 @@
 // Runs, usage counts, pins, typed Gradle commands and Gradle task lists live in orca.storage,
 // so a worker restart keeps them.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { joinJson, splitJson } from './core/chunks'
 import { buildInfo, buildNodes, findGradleBuilds, gradleArgs, parseTasksOutput, type GradleBuildDef, type ModuleTasks } from './core/gradle'
 import { fingerprint, isDirectory, isWindows, runGradle } from './core/gradle-runner'
 import { nodeFs } from './core/node-fs'
@@ -25,8 +26,11 @@ const tasksKey = (buildId: string): string => `gradleTasks:${buildId}`
 /** Gradle is stopped when listing tasks takes longer than this. */
 const LIST_TIMEOUT_MS = 5 * 60 * 1000
 
-/** What Gradle last listed for a build, saved per build. `tasks` survives a later failed refresh. */
+/** What Gradle last listed for a build. `tasks` survives a later failed refresh. */
 type TaskCache = { fingerprint: string; listedAt: number; tasks: ModuleTasks | null; error: string | null }
+
+/** How a TaskCache is saved: `tasks` as JSON pieces under `<key>#0`, `<key>#1`... (storage values max 256 KB). */
+type SavedCache = Omit<TaskCache, 'tasks'> & { chunks: number }
 
 type CustomCommands = Record<string, string[]>
 
@@ -169,15 +173,29 @@ const activate = (orca: OrcaWorkerApi): void => {
 
   const readCache = async (buildId: string): Promise<TaskCache | null> => {
     if (caches.has(buildId)) return caches.get(buildId) ?? null
-    const value = await orca.storage.get(tasksKey(buildId))
-    const cache = value && typeof value === 'object' ? (value as TaskCache) : null
+    const key = tasksKey(buildId)
+    const saved = (await orca.storage.get(key)) as SavedCache | null
+    let cache: TaskCache | null = null
+    if (saved && typeof saved === 'object' && typeof saved.chunks === 'number') {
+      const parts = await Promise.all(Array.from({ length: saved.chunks }, (_, i) => orca.storage.get(`${key}#${i}`)))
+      const tasks = saved.chunks > 0 ? joinJson<ModuleTasks>(parts) : null
+      // Pieces missing or broken: treat as never listed, so Gradle is asked again.
+      if (saved.chunks === 0 || tasks) cache = { fingerprint: saved.fingerprint, listedAt: saved.listedAt, error: saved.error, tasks }
+    }
     caches.set(buildId, cache)
     return cache
   }
 
+  /** Remembers the cache in memory first, so a storage failure never makes the plugin list again and again. */
   const writeCache = async (buildId: string, cache: TaskCache): Promise<void> => {
     caches.set(buildId, cache)
-    await orca.storage.set(tasksKey(buildId), cache)
+    const key = tasksKey(buildId)
+    const previous = (await orca.storage.get(key)) as SavedCache | null
+    const parts = cache.tasks ? splitJson(cache.tasks) : []
+    for (const [i, part] of parts.entries()) await orca.storage.set(`${key}#${i}`, part)
+    const { tasks: _tasks, ...meta } = cache
+    await orca.storage.set(key, { ...meta, chunks: parts.length })
+    for (let i = parts.length; i < (previous?.chunks ?? 0); i++) await orca.storage.delete(`${key}#${i}`)
   }
 
   /** Asks Gradle for every task of the build in the background; panels hear `gradle.changed` when done. */
@@ -202,7 +220,12 @@ const activate = (orca: OrcaWorkerApi): void => {
       await writeCache(build.dir, cache)
       orca.log(found ? `listed Gradle tasks of ${build.name}` : `listing Gradle tasks of ${build.name} failed: ${cache.error}`)
     })()
-      .catch((error) => orca.log(`listing Gradle tasks failed: ${String(error)}`))
+      .catch((error) => {
+        orca.log(`listing Gradle tasks failed: ${String(error)}`)
+        // Keep what memory has (the listed tasks when only saving failed), so this is not retried on every scan.
+        const kept = caches.get(build.dir)
+        caches.set(build.dir, kept ?? { fingerprint: '', listedAt: Date.now(), tasks: null, error: `Could not list or save the tasks: ${String(error)}` })
+      })
       .finally(() => {
         listing.delete(build.dir)
         orca.panels.post('gradle.changed', { buildId: build.dir })
