@@ -4,6 +4,18 @@
   "name": "Workspace Script Runner",
   "version": "0.1.0",
   "description": "Find and run package.json scripts of the focused workspace, with monorepo support and package manager detection.",
+  "cover": {
+    "path": "resources/cover.png",
+    "alt": "Workspace Script Runner for Orca: the sidebar panel listing the scripts of a pnpm monorepo"
+  },
+  "screenshots": [
+    {
+      "path": "resources/screenshot.png",
+      "alt": "The All, Frequent and Running tabs side by side",
+      "caption": "All scripts by project, frequent and pinned scripts, and running scripts with focus, restart and stop.",
+      "theme": "dark"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.291"
   },
