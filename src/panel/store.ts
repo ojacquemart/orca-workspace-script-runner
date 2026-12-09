@@ -1,0 +1,94 @@
+// Panel state and actions, free of DOM so it runs in Node tests. main.ts wires it to the page.
+import type { PluginBridgeApi } from 'orca/host'
+import type { RunnerState, ScanResult, ScriptProject } from '../core/types'
+
+export type ViewTab = 'all' | 'frequent' | 'running'
+
+export type PanelState = {
+  scan: ScanResult | null
+  runner: RunnerState
+  error: string | null
+  loading: boolean
+  query: string
+  tab: ViewTab
+  /** Project folders the person collapsed in the All tab. */
+  collapsed: string[]
+}
+
+type Request = PluginBridgeApi['request']
+
+const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
+
+export const createStore = (request: Request, onChange: (state: PanelState) => void) => {
+  let state: PanelState = {
+    scan: null,
+    runner: { runs: [], usage: [], pins: [] },
+    error: null,
+    loading: true,
+    query: '',
+    tab: 'all',
+    collapsed: []
+  }
+
+  const patch = (next: Partial<PanelState>): void => {
+    state = { ...state, ...next }
+    onChange(state)
+  }
+
+  /** Runs a worker request and shows its failure in the panel instead of throwing. */
+  const guard = async (task: () => Promise<Partial<PanelState>>): Promise<void> => {
+    try {
+      patch({ ...(await task()), error: null })
+    } catch (cause) {
+      patch({ error: messageOf(cause), loading: false })
+    }
+  }
+
+  const mutate = (task: () => Promise<RunnerState>) => guard(async () => ({ runner: await task() }))
+
+  const findProject = (path: string): ScriptProject | undefined => state.scan?.projects.find((p) => p.path === path)
+
+  const run = (projectPath: string, script: string): Promise<void> => {
+    const workspace = state.scan?.workspace
+    const project = findProject(projectPath)
+    if (!workspace || !project) return Promise.resolve()
+    return mutate(() =>
+      request('script.run', {
+        workspaceId: workspace.id,
+        projectPath,
+        projectName: project.name,
+        packageManager: project.packageManager,
+        script
+      })
+    )
+  }
+
+  const runningKey = (key: string): boolean => state.runner.runs.some((r) => r.key === key)
+
+  return {
+    get: (): PanelState => state,
+    refresh: () =>
+      guard(async () => {
+        const [scan, runner] = await Promise.all([request('scripts.scan'), request('runner.state')])
+        return { scan, runner, loading: false }
+      }),
+    run,
+    /** Row click: focus the terminal of a running script, run an idle one. */
+    activate: (key: string, projectPath: string, script: string) =>
+      runningKey(key) ? mutate(() => request('script.focus', { key })) : run(projectPath, script),
+    stop: (key: string) => mutate(() => request('script.stop', { key })),
+    restart: (key: string) => mutate(() => request('script.restart', { key })),
+    focus: (key: string) => mutate(() => request('script.focus', { key })),
+    pin: (key: string, pinned: boolean) => mutate(() => request('script.pin', { key, pinned })),
+    clearUsage: (key?: string) => mutate(() => request('usage.clear', key ? { key } : {})),
+    setRunner: (runner: RunnerState) => patch({ runner }),
+    setQuery: (query: string) => patch({ query }),
+    setTab: (tab: ViewTab) => patch({ tab }),
+    toggleProject: (path: string) =>
+      patch({
+        collapsed: state.collapsed.includes(path) ? state.collapsed.filter((p) => p !== path) : [...state.collapsed, path]
+      })
+  }
+}
+
+export type PanelStore = ReturnType<typeof createStore>

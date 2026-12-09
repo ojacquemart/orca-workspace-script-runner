@@ -21,8 +21,11 @@ Not supported yet: SSH/remote workspaces (the worker reads files on this machine
 | File | Role |
 | --- | --- |
 | `src/worker.ts` | Worker: scan, terminals, storage of runs / usage / pins |
-| `src/panel.tsx` | Panel UI only |
-| `src/panel-state.ts` | Panel atoms and actions |
+| `src/panel/index.html`, `panel.css` | Panel markup and styles (Orca theme variables) |
+| `src/panel/view.ts` | Pure render: state → HTML |
+| `src/panel/store.ts` | Panel state and actions (no DOM) |
+| `src/panel/main.ts` | Wires store, DOM events and Orca events |
+| `src/panel/icons.ts` | SVG icons shared with the VS Code extension |
 | `src/protocol.ts` | Panel ↔ worker requests and posts |
 | `src/core/*` | Pure logic: scanner, package manager, ranking, types |
 
@@ -31,6 +34,6 @@ Not supported yet: SSH/remote workspaces (the worker reads files on this machine
 ```sh
 npx tsc -p .                 # type-check
 orca plugin test . --json    # unit tests (core, worker, panel)
-orca plugin check . --json   # renders src/panel.check.ts scenarios with the real worker
+orca plugin check . --json   # loads the panel and worker the way Orca does
 orca plugin dev watch . --check --shot .orca/shots   # load into Orca (asks for approval once)
 ```

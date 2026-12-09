@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="./panel.css" />
+  </head>
+  <body>
+    <div class="l-shell">
+      <header class="c-head">
+        <div class="c-head_info">
+          <span class="c-head_title">Scripts</span>
+          <span class="c-head_ws" id="ws"></span>
+        </div>
+        <button class="c-tool_btn" id="refresh" data-action="refresh" title="Refresh" aria-label="Refresh scripts"></button>
+      </header>
+      <nav class="c-tabs" id="tabs" role="tablist"></nav>
+      <label class="c-search" id="search-box">
+        <span class="c-search_icon" id="search-icon"></span>
+        <input class="c-search_input" id="search" type="search" placeholder="Search scripts…" autocomplete="off" spellcheck="false" />
+      </label>
+      <main class="c-list" id="list"></main>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

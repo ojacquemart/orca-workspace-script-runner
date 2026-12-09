@@ -1,0 +1,62 @@
+import { assert, test } from 'orca/testing'
+import type { RunnerState, ScanResult } from '../core/types'
+import { createStore, type PanelState } from './store'
+
+const SCAN: ScanResult = {
+  workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
+  notice: null,
+  frequentLimit: 5,
+  projects: [{ name: 'web', path: '/repo/web', relPath: 'web', packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }] }]
+}
+const EMPTY: RunnerState = { runs: [], usage: [], pins: [] }
+const RUNNING: RunnerState = {
+  ...EMPTY,
+  runs: [{ key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
+}
+
+/** A fake worker bridge that records requests. */
+const fakeBridge = (answers: Record<string, unknown>) => {
+  const calls: [string, unknown][] = []
+  const request = (async (name: string, input?: unknown) => {
+    calls.push([name, input])
+    const answer = answers[name]
+    if (answer instanceof Error) throw answer
+    return answer
+  }) as never
+  return { calls, request }
+}
+
+test('refresh loads the scan and runner state', async () => {
+  const { request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY })
+  const seen: PanelState[] = []
+  const store = createStore(request, (s) => seen.push(s))
+  await store.refresh()
+  assert.equal(store.get().loading, false)
+  assert.equal(store.get().scan?.projects.length, 1)
+  assert.ok(seen.length > 0)
+})
+
+test('row click runs an idle script and focuses a running one', async () => {
+  const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY, 'script.run': RUNNING, 'script.focus': RUNNING })
+  const store = createStore(request, () => {})
+  await store.refresh()
+  await store.activate('/repo/web::dev', '/repo/web', 'dev')
+  assert.deepEqual(calls.at(-1), ['script.run', { workspaceId: 'ws-1', projectPath: '/repo/web', projectName: 'web', packageManager: 'pnpm', script: 'dev' }])
+  await store.activate('/repo/web::dev', '/repo/web', 'dev')
+  assert.deepEqual(calls.at(-1), ['script.focus', { key: '/repo/web::dev' }])
+})
+
+test('a failed request shows its message', async () => {
+  const { request } = fakeBridge({ 'scripts.scan': new Error('worker down'), 'runner.state': EMPTY })
+  const store = createStore(request, () => {})
+  await store.refresh()
+  assert.equal(store.get().error, 'worker down')
+})
+
+test('toggles collapsed projects', () => {
+  const store = createStore(fakeBridge({}).request, () => {})
+  store.toggleProject('/a')
+  assert.deepEqual(store.get().collapsed, ['/a'])
+  store.toggleProject('/a')
+  assert.deepEqual(store.get().collapsed, [])
+})

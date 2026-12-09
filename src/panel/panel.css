@@ -1,0 +1,88 @@
+/* Styled from Orca's theme variables so light/dark themes follow automatically. */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font: 13px/1.4 var(--orca-font-sans, system-ui, sans-serif);
+  color: var(--orca-foreground);
+  background: var(--orca-background);
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { width: 100%; height: 100%; display: block; }
+[hidden] { display: none !important; }
+
+.l-shell { display: flex; flex-direction: column; height: 100%; }
+
+/* Header */
+.c-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; }
+.c-head_info { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; }
+.c-head_title { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--orca-muted-foreground); }
+.c-head_ws { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-tool_btn { width: 24px; height: 24px; padding: 4px; border-radius: 4px; color: var(--orca-muted-foreground); flex: none; }
+.c-tool_btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+
+/* Tabs */
+.c-tabs { display: flex; gap: 2px; margin: 0 12px; padding: 2px; border-radius: 6px; background: var(--orca-muted); }
+.c-tabs_btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; border-radius: 4px; font-size: 12px; color: var(--orca-muted-foreground); }
+.c-tabs_btn:hover { color: var(--orca-foreground); }
+.c-tabs_btn.is-active { background: var(--orca-background); color: var(--orca-foreground); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+.c-tabs_count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 16px; background: #4ec9b0; color: #0b1f1b; font-weight: 600; }
+
+/* Search */
+.c-search { display: flex; align-items: center; gap: 6px; margin: 8px 12px 4px; padding: 0 8px; height: 28px; border: 1px solid var(--orca-input); border-radius: 6px; background: var(--orca-background); }
+.c-search:focus-within { border-color: var(--orca-ring); }
+.c-search_icon { width: 14px; height: 14px; color: var(--orca-muted-foreground); flex: none; }
+.c-search_input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.c-search_input::placeholder { color: var(--orca-muted-foreground); }
+.c-search_input::-webkit-search-cancel-button { filter: grayscale(1); }
+
+/* List */
+.c-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 0 12px; }
+.c-list::-webkit-scrollbar { width: 8px; }
+.c-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--orca-muted-foreground) 35%, transparent); border-radius: 4px; }
+
+/* Project group */
+.c-group_head { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; padding: 0 12px 0 6px; text-align: left; }
+.c-group_head:hover { background: var(--orca-accent); }
+.c-group_chev { width: 14px; height: 14px; flex: none; color: var(--orca-muted-foreground); transition: transform .12s; }
+.c-group.is-open .c-group_chev { transform: rotate(90deg); }
+.c-group_icon { width: 15px; height: 15px; flex: none; }
+.c-group_name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-group_desc { flex: 1; min-width: 0; font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-group_count { font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--orca-muted); color: var(--orca-muted-foreground); flex: none; }
+.c-group_body { padding-bottom: 4px; }
+.c-group_body .c-row { padding-left: 26px; }
+
+/* Script row */
+.c-row { position: relative; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 12px; cursor: pointer; outline: none; }
+.c-row:hover, .c-row:focus-visible { background: var(--orca-accent); }
+.c-row:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
+.c-row_icon { width: 12px; height: 12px; flex: none; }
+.c-row_name { flex: none; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-row_desc { flex: 1; min-width: 0; font-size: 12px; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-row_meta { flex: none; font-size: 11px; color: var(--orca-muted-foreground); }
+.c-row.is-running .c-row_name { color: #4ec9b0; font-weight: 500; }
+
+/* Inline actions: shown on hover/focus like VS Code tree items; running rows always show theirs. */
+.c-row_actions { display: none; align-items: center; gap: 1px; flex: none; }
+.c-row:hover .c-row_actions, .c-row:focus-within .c-row_actions, .c-row.is-running .c-row_actions { display: flex; }
+.c-row_btn { width: 22px; height: 22px; padding: 4px; border-radius: 4px; color: var(--orca-muted-foreground); }
+.c-row_btn:hover { background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); color: var(--orca-foreground); }
+.c-row_btn.is-pinned { color: #e2c08d; }
+.c-row_btn.is-pinned svg path { fill: currentColor; }
+/* A pinned row keeps its star visible even when actions are hidden. */
+.c-row.is-pinned:not(:hover):not(:focus-within):not(.is-running) .c-row_actions { display: flex; }
+.c-row.is-pinned:not(:hover):not(:focus-within):not(.is-running) .c-row_btn:not(.is-pinned) { display: none; }
+
+.c-flat .c-row { padding-left: 12px; }
+
+/* States */
+.c-empty { padding: 32px 16px; text-align: center; }
+.c-empty_title { font-weight: 600; margin-bottom: 4px; }
+.c-empty_hint { font-size: 12px; color: var(--orca-muted-foreground); }
+.c-notice { margin: 8px 12px; padding: 8px 10px; border-radius: 6px; font-size: 12px; background: color-mix(in srgb, #e2c08d 15%, transparent); border: 1px solid color-mix(in srgb, #e2c08d 40%, transparent); }
+.c-notice.is-danger { background: color-mix(in srgb, var(--orca-destructive) 15%, transparent); border-color: color-mix(in srgb, var(--orca-destructive) 45%, transparent); }
+.c-footer { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
+.c-link_btn { font-size: 12px; color: var(--orca-muted-foreground); }
+.c-link_btn:hover { color: var(--orca-foreground); text-decoration: underline; }

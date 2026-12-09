@@ -1,0 +1,25 @@
+// SVG icons copied from the VS Code extension (resources/icons), so both look the same.
+import type { PackageManager } from '../core/types'
+
+export const ICONS = {
+  play: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"> <path fill="#4EC9B0" d="M4 2v12l10-6L4 2z"/> </svg>',
+  pause: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"> <rect x="2" y="2" width="4" height="12" rx="1" fill="#00D1D1"/> <rect x="10" y="2" width="4" height="12" rx="1" fill="#00D1D1"/> </svg>',
+  stop: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"> <rect x="3" y="3" width="10" height="10" rx="1" fill="none" stroke="#F14C4C" stroke-width="1.5"/> </svg>',
+  reload: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"> <path fill="none" stroke="#DCDCAA" stroke-width="2" stroke-linecap="round" d="M13 8A5 5 0 1 1 8 3"/> <path fill="#DCDCAA" d="M8 0l3 3-3 3V0z"/> </svg>',
+  /** Lucide-style outline icons drawn in the theme colour (currentColor). */
+  terminal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>',
+  chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>'
+} as const
+
+export type IconName = keyof typeof ICONS
+
+export const PACKAGE_MANAGER_ICONS: Record<PackageManager, string> = {
+  npm: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="2" fill="#CB3837"/> <path d="M5 17V7h7v10h-2.5V9.5H7v7.5H5zm9.5 0V7H19v10h-2.5V9.5H15v7.5h-.5z" fill="white"/> </svg>',
+  pnpm: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <path d="M12 2L2 7v10l10 5 10-5V7L12 2z" fill="#F9AD00"/> <path d="M12 2L2 7l10 5 10-5-10-5z" fill="#F9AD00"/> <path d="M12 12v10l10-5V7l-10 5z" fill="#C28000"/> <path d="M2 7l10 5v10L2 17V7z" fill="#E09500"/> </svg>',
+  yarn: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" fill="#2C8EBB"/> <path d="M12 6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4z" fill="white"/> <circle cx="12" cy="12" r="2" fill="white"/> </svg>',
+  bun: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"> <rect x="2" y="2" width="20" height="20" rx="4" fill="#FBF0DF"/> <path d="M6 8h4v8H6V8zm8 0h4v8h-4V8z" fill="#14151A"/> <path d="M10 10h4v4h-4v-4z" fill="#14151A"/> </svg>'
+}

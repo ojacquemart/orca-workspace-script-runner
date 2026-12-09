@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "description": "Find and run package.json scripts of the focused workspace, with monorepo support and package manager detection.",
   "engines": {
-    "orca": ">=1.4.259"
+    "orca": ">=1.4.291"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -15,9 +15,13 @@
       {
         "id": "scripts",
         "title": "Workspace Scripts",
-        "icon": "play",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "icon": {
+          "path": "M4.5 6L4.5 18L15.3 12Z M6.9 9L8.5 10.4L6.9 11.8 M9.2 12L11 12 M15 10.8L16.6 6.6 M15.3 12L18.2 12 M14.6 13.2L15.2 17.2 M15 3.4h3.2v3.2H15Z M18.4 10.4h3.2v3.2h-3.2Z M13.6 17.2h3.2v3.2h-3.2Z",
+          "mode": "stroke"
+        },
+        "entry": "src/panel/index.html",
+        "ui": "html",
+        "whenHidden": "keep"
       }
     ],
     "settings": [
