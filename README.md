@@ -30,13 +30,14 @@
 - 📦 **Monorepo aware**: lists the workspace root and every sub-folder with a `package.json` (depth configurable)
 - 🐘 **Gradle builds**: every build of the workspace (`settings.gradle(.kts)`, or a lone `build.gradle`), its modules from `include` and `includeFlat`, and, once you ask, **all** their tasks from `gradlew tasks --all`, as a build → module → task tree; run through the wrapper (`gradlew`) or a local Gradle
 - 🔍 **Package manager detection**: npm, pnpm, yarn, bun, from the `packageManager` field or the nearest lock file
-- ⚡ **One-click run**: click a script to run it in a new Orca terminal; click it again to jump to that terminal
+- ⚡ **One-click run**: click a script in the All tab to run it in a new Orca terminal; click it again to jump to that terminal
+- 🌿 **By worktree**: the Frequent and Running tabs have a section per worktree of the project, so you can run or stop a script in another one without leaving yours
 - 🔎 **Search**: filter by script name, command or project as you type
 - 📋 **Running tab**: every script started from the panel, with focus, restart and stop; finished runs show ✓, ✗ with their exit code, or stopped, and their duration
 - 🔔 **Notifications**: a desktop notification when a script or Gradle task ends (always, only failures, or never)
-- 📊 **Status bar**: how many scripts run, then how the last one ended, until the next one starts
+- 📊 **Status bar**: which scripts run, and one click to the Frequent tab
 - 🕘 **Frequent tab**: your most-run scripts, with run counts you can reset
-- ⭐ **Pin**: keep favourite scripts at the top of the Frequent tab
+- ⭐ **Pin**: keep favourite scripts at the top of the Frequent tab, in every worktree of the project
 - 🎨 **Theme aware**: follows Orca's light and dark themes; icons match the VS Code extension
 - 💾 **Remembers**: runs, counts and pins survive Orca restarts; the panel keeps its state while hidden
 
@@ -73,7 +74,7 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 1. Open a workspace (a Git worktree or folder) that contains a `package.json`.
 2. Click the **Workspace Scripts** icon in Orca's right sidebar.
 3. Projects appear as collapsible groups with their package manager and path.
-4. Click a script (or press <kbd>Enter</kbd> on it) to run it. Hover a row for its actions:
+4. In the All tab, click a script (or press <kbd>Enter</kbd> on it) to run it. Hover a row for its actions:
 
 | Icon | Action |
 | --- | --- |
@@ -84,6 +85,25 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 | ☆ / ★ | Pin to / unpin from the Frequent tab |
 
 <kbd>Esc</kbd> clears the search box. The panel refreshes when you switch workspace or branch, and when you open or close terminals.
+
+### Frequent and Running: one section per worktree
+
+The worktree you are in comes first, then the others of the same project. Worktrees of other projects show only
+while one of their scripts runs, or has ended and still has its terminal. Each section lists what runs, then the
+pinned scripts, then the most used ones.
+
+- Pins and run counts belong to the project: pin a script once and it shows in all its worktrees, new ones included.
+- Rows only act through their buttons, as the same script is listed several times. The buttons name the worktree.
+- A script started in another worktree runs there without taking you to it; `>_` does.
+- A Gradle task shows wherever its module exists, even before you asked that worktree's Gradle for its tasks.
+
+### Status bar
+
+The ▶ in Orca's status bar opens the panel on the Frequent tab (in about a second: Orca has no plugin call for it,
+so the plugin runs `orca plugin open`). While scripts run, it shows which. It turns red when a script failed, until
+you click it. **General: Show in status bar** hides it, always or while nothing runs.
+
+The same action is in Orca's command palette as **Show frequent scripts**.
 
 ## ⚙️ Settings
 
@@ -98,8 +118,9 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 | Gradle: Extra arguments | Added to every Gradle run and task listing, e.g. `--offline` | empty |
 | Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
 | General: Notify when a script finishes | `Always`, `Only failures` or `Never` | `Always` |
+| General: Show in status bar | `Always`, `Only while a script runs` or `Never` | `Always` |
 | General: Folder scan depth | Folder levels below the workspace root searched for `package.json` and Gradle builds (0 = root only, max 4) | `2` |
-| General: Frequently run count | Scripts in the Frequent tab, pinned ones excluded (max 20) | `5` |
+| General: Frequently run count | Most used scripts in each section of the Frequent tab, pinned ones excluded (max 20) | `5` |
 
 Folders `node_modules`, `dist`, `build`, `out`, `coverage`, `vendor`, `tmp`, `target` and hidden folders are never scanned.
 
@@ -155,11 +176,11 @@ command's exit code to a small file when it ends, however it ends:
 
 PowerShell does the same with `try { … } finally { … }`. While scripts run, the worker looks for their files
 once a second; nothing is read from your terminals. The run then turns ✓ or ✗ with its exit code and duration,
-a notification follows, and the status bar keeps the result until the next run.
+and a notification follows.
 
 - Ctrl+C marks the run as stopped, and closing its terminal removes it: neither is notified.
 - Runs go on being followed when Orca restarts. Those that ended meanwhile are marked without a notification.
-- A finished run stays listed until you close its terminal; clicking it runs it again.
+- A finished run stays listed until you close its terminal; ⟳ runs it again.
 
 ### Files it keeps
 
@@ -171,15 +192,15 @@ You can delete the folder at any time: Gradle builds then ask for **List all tas
 
 | Capability | Why the plugin needs it |
 | --- | --- |
-| `workspace:read` | Find the focused workspace and its folder; list terminals to know which runs are still alive |
+| `workspace:read` | Find the worktrees and their folders; list terminals to know which runs are still alive |
 | `workspace:write` | Focus a script's terminal |
 | `terminal:send` | Open a terminal that runs the script, and close it on stop or restart |
 | `notifications:show` | Tell you when a script finished |
 | `storage:own` | Keep runs, run counts, pins and typed Gradle commands |
 | `settings:own` | Read the settings above |
 
-The worker reads `package.json` and Gradle build files with Node on your machine, and runs
-`gradlew tasks --all` itself when you click **List all tasks**. The plugin sends nothing over the network; Gradle may
+The worker reads `package.json` and Gradle build files with Node on your machine, runs `gradlew tasks --all`
+itself when you click **List all tasks**, and Orca's own command line when you click its status bar item. The plugin sends nothing over the network; Gradle may
 download what your build needs, as it does on the command line.
 
 ## 🆚 Compared with the VS Code extension
@@ -193,7 +214,7 @@ download what your build needs, as it does on the command line.
 | Debug Script | ❌ Orca has no debugger API |
 | Copy Command | ❌ Not yet (the command is shown in the row and its tooltip) |
 | Per-project package manager override | ❌ Not yet (use the `packageManager` field) |
-| Multi-root workspaces | One Orca workspace at a time (the focused one) |
+| Multi-root workspaces | All tab: the focused Orca workspace. Frequent and Running: every worktree of the project |
 
 ## 🗺️ Limitations
 
@@ -221,20 +242,26 @@ src/
     exit-files.ts         the files exit codes are saved to
     scan.ts               package.json projects and Gradle builds of the workspace
     gradle-tasks.ts       Gradle's task lists: asked for on click, one file per build
+    favorites.ts          pins and run counts, kept once per project
+    workspace.ts          the worktrees, the focused one, their terminals
+    orca-cli.ts           opens the plugin's panel
     cell.ts               one stored value, held in memory and saved in order
-    cache-dir.ts, settings.ts, workspace.ts
+    cache-dir.ts, settings.ts
   core/                   logic shared by worker and panel
     scanner.ts            finds package.json projects
     gradle.ts             finds Gradle builds, modules and tasks
     package-manager.ts    detection, command lines and quoting
     run-status.ts         saving the exit code, how a run ended, notification text
     status-item.ts        what the status bar shows
-    runner-state.ts       run counts, pins, Frequent ranking
+    sections.ts           the Frequent and Running tabs: a section per worktree
+    worktrees.ts          script keys shared by the worktrees of a project
+    runner-state.ts       run counts and pins
     filter.ts             search, and what one answer to the panel carries
     gradle-runner.ts, node-fs.ts, types.ts
   panel/
     index.html, panel.css markup and styles (Orca theme variables)
-    view.ts               state → HTML (pure, escaped)
+    view.ts               state → HTML (pure, escaped): the tabs and the All tab
+    sections-view.ts      the Frequent and Running tabs
     store.ts              panel state and actions (no DOM)
     main.ts               wires the store, DOM events and Orca events
     icons.ts              SVG icons shared with the VS Code extension
