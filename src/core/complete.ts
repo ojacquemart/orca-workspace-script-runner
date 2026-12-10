@@ -123,27 +123,20 @@ const fullPath = (index: TaskIndex, text: string, module: string | null): string
 export const completeLine = (index: TaskIndex, line: string, module: string | null): string =>
   joinSteps(stepsOf(line).map((step) => step.map((word, i) => (isTask(step, i) ? fullPath(index, word, module) : word))))
 
-/** "clean" is no reason to warn: Gradle itself runs it before the tasks typed after it. */
-const isClean = (task: string): boolean => /(^|:)clean$/.test(task)
-
 /**
  * What to know before running the line. `all` says that the index holds every task, so that a task it does
  * not have may not exist. Nothing is said about the words `typing` covers: they are not done yet.
  */
 export const notesOn = (index: TaskIndex, line: string, module: string | null, all: boolean, typing: Pick<Completion, 'from' | 'to'> = { from: -1, to: -1 }): string[] => {
   const { words } = scanWords(line)
-  /** Tasks typed so far, by step. */
-  const together = new Map<number, number>()
   const notes = words.map((word, at) => {
     const step = words.slice(words.findIndex((one) => one.step === word.step), at + 1).map((one) => one.text)
     const i = step.length - 1
     if ((word.start < typing.to && word.end >= typing.from) || !isTask(step, i) || isLauncher(step, i)) return ''
-    if (!isClean(word.text)) together.set(word.step, (together.get(word.step) ?? 0) + 1)
     const path = fullPath(index, word.text, module)
     const count = path.startsWith(':') ? Number(index.byPath.has(path.toLowerCase())) : (index.modules.get(path.toLowerCase()) ?? 0)
     if (count > 1) return `${path} runs in all ${count} modules that have it.`
     return all && count === 0 ? `Gradle did not list ${path}.` : ''
   })
-  const unordered = [...together.values()].some((tasks) => tasks > 1)
-  return [...new Set([...(unordered ? ['Tasks without && between them may run at the same time, in any order.'] : []), ...notes.filter(Boolean)])]
+  return [...new Set(notes.filter(Boolean))]
 }

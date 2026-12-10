@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
