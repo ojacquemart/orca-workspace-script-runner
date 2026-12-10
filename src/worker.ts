@@ -9,11 +9,12 @@ import { nodeFs } from './core/node-fs'
 import { buildGradleCommand, buildTerminalCommand, gradleLabel, gradleProgram, gradleTasksCommand, type GradleProgram } from './core/package-manager'
 import { finishNotice, isFinished, withExitFile } from './core/run-status'
 import { recordUsage, scriptKey, togglePin } from './core/runner-state'
+import { statusItem } from './core/status-item'
 import { scanProjects } from './core/scanner'
 import type { GradleBuildInfo, RunEntry, RunInput, RunnerState, ScanResult, ScriptProject, UsageEntry } from './core/types'
 import { cacheDir } from './services/cache-dir'
 import { createCell } from './services/cell'
-import { createExitFiles } from './services/exit-files'
+import { createExitFiles, isRunId } from './services/exit-files'
 import { createRuns } from './services/runs'
 import { readSettings, type Settings } from './services/settings'
 import { closeQuietly, focusQuietly, resolveWorkspace } from './services/workspace'
@@ -46,6 +47,8 @@ const activate = (orca: OrcaWorkerApi): void => {
   const usage = createCell<UsageEntry[]>(orca, 'usage', asList)
   const pins = createCell<string[]>(orca, 'pins', asList)
   const custom = createCell<CustomCommands>(orca, 'customCommands', asRecord)
+  /** The newest finished run: the status bar shows it until the next one starts. */
+  const last = createCell<RunEntry | null>(orca, 'lastRun', (raw) => (isRunId((raw as RunEntry | null)?.id) ? (raw as RunEntry) : null))
   const exits = createExitFiles(cacheDir())
 
   const notify = async (ended: RunEntry[]): Promise<void> => {
@@ -63,21 +66,42 @@ const activate = (orca: OrcaWorkerApi): void => {
   }
 
   const runs = createRuns(orca, exits, {
-    finished: (ended) => void notify(ended).catch((error) => orca.log(`notification failed: ${String(error)}`)),
+    finished: (ended) => {
+      const newest = ended.reduce((a, b) => ((b.finishedAt ?? 0) > (a.finishedAt ?? 0) ? b : a))
+      // At once, so that the status bar update that follows shows it.
+      void last.update(() => newest).catch((error) => orca.log(`saving the last run failed: ${String(error)}`))
+      void notify(ended).catch((error) => orca.log(`notification failed: ${String(error)}`))
+    },
     changed: () => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })
-  // Runs started before the worker (or Orca) restarted are still followed.
-  runs.watch()
-  close = async () => Promise.all([runs.close(), usage.flush(), pins.flush(), custom.flush()])
+  close = async () => Promise.all([runs.close(), usage.flush(), pins.flush(), custom.flush(), last.flush()])
 
   const readState = async (): Promise<RunnerState> => ({ runs: await runs.list(), usage: await usage.get(), pins: await pins.get() })
 
-  /** Answers with the state and tells every open panel. */
+  let shown = ''
+  const showStatus = async (): Promise<void> => {
+    const item = statusItem(await runs.list(), await last.get())
+    const key = JSON.stringify(item)
+    if (key === shown) return
+    shown = key
+    await orca.host.call('statusBar.update', { id: 'runs', ...item })
+  }
+
+  /** Answers with the state, and tells every open panel and the status bar. */
   const publish = async (): Promise<RunnerState> => {
+    void showStatus().catch((error) => orca.log(`status bar failed: ${String(error)}`))
     const state = await readState()
     orca.panels.post('runner.changed', state)
     return state
   }
+
+  // Orca starts the worker with itself (it has a status bar item), so runs started before are followed
+  // again even when the panel stays closed.
+  void runs
+    .refresh()
+    .then(publish)
+    .catch((error) => orca.log(`reading the runs failed: ${String(error)}`))
+  runs.watch()
 
   /** Builds of the last scan, by id, so runs and refreshes find their folder and wrapper. */
   const builds = new Map<string, GradleBuildDef>()

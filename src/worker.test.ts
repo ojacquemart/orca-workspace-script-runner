@@ -27,7 +27,8 @@ const workspaceHost = (hostId: string, storage: Record<string, JsonValue> = {}, 
       'terminal.list': { terminals: [{ id: 'term-9' }], truncated: false },
       'terminal.focus': { focused: true },
       'terminal.close': { closed: true },
-      'notifications.show': { delivered: true }
+      'notifications.show': { delivered: true },
+      'statusBar.update': { ok: true }
     }
   })
 
@@ -43,6 +44,8 @@ const endRun = (host: Host, exitCode: number, nth = -1) => {
   writeFileSync(file, `${exitCode}\n`)
 }
 const notices = (host: Host) => (host.callsOf('notifications.show') as { title: string }[]).map((call) => call.title)
+
+const statuses = (host: Host) => (host.callsOf('statusBar.update') as { visible: boolean; text?: string; tone?: string }[]).map((call) => (call.visible ? `${call.tone}: ${call.text}` : 'hidden'))
 
 const RUN = { id: 'run00001', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', tool: 'pnpm', terminalId: 'term-9', workspaceId: 'ws-1', command: 'cd /repo/web && pnpm run dev', startedAt: 1 }
 const INPUT = { workspaceId: 'ws-1', projectPath: '/repo/web', projectName: 'web', packageManager: 'pnpm' as const, script: 'build' }
@@ -249,6 +252,23 @@ test('forgets runs an older version saved: they cannot be followed', async () =>
   const { id: _id, ...old } = RUN
   const worker = await mountWorker(main, { host: workspaceHost('local', { runs: [old] }) })
   assert.deepEqual((await worker.request('runner.state')).runs, [])
+})
+
+test('the status bar follows the runs and keeps the last result, even after a restart of Orca', async () => {
+  const host = workspaceHost('local')
+  const worker = await mountWorker(main, { host })
+  await worker.request('script.run', INPUT)
+  endRun(host, 1)
+  await worker.request('runner.state')
+  await worker.request('script.stop', { key: '/repo/web::build' })
+  await sleep(20)
+  assert.deepEqual(statuses(host), ['hidden', 'accent: 1 running', 'danger: build'])
+  assert.deepEqual(worker.refusals, [])
+
+  const restarted = workspaceHost('local', host.data().storage as Record<string, JsonValue>)
+  await mountWorker(main, { host: restarted })
+  await sleep(20)
+  assert.deepEqual(statuses(restarted), ['danger: build'])
 })
 
 test('cleans up its test folder', () => rmSync(CACHE, { recursive: true, force: true }))

@@ -36,6 +36,14 @@
         "whenHidden": "keep"
       }
     ],
+    "statusBarItems": [
+      {
+        "id": "runs",
+        "text": "Scripts",
+        "icon": "play",
+        "tooltip": "Workspace Script Runner"
+      }
+    ],
     "settings": [
       {
         "key": "defaultPackageManager",
