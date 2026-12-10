@@ -46,7 +46,7 @@ const scriptRow = ({ project, script, run, pinned, meta }: RowOptions): string =
   const runControls = run
     ? iconButton('terminal', 'focus', `Focus terminal: ${label}`, data) +
       iconButton('reload', 'restart', finished ? `Run ${label} again` : `Restart ${label}`, data) +
-      iconButton('stop', 'stop', finished ? `Close the terminal of ${label}` : `Stop ${label}`, data)
+      (finished ? '' : iconButton('stop', 'stop', `Stop ${label}`, data))
     : iconButton('play', 'run', `Run ${label}`, data)
   const pinButton = iconButton('star', 'pin', pinned ? `Unpin ${label}` : `Pin ${label}`, `${data} data-pinned="${pinned}"`, pinned ? 'is-pinned' : '')
   const forget = script.custom && !run ? iconButton('close', 'custom-remove', `Forget ${label}`, data) : ''

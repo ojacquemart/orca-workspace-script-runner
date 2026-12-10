@@ -59,6 +59,9 @@ test('finished runs say how they ended', () => {
   assert.match(ended(0), /is-running is-done[\s\S]*✓ 12s/)
   assert.match(ended(2), /is-running is-failed[\s\S]*✗ exit 2 · 12s/)
   assert.match(ended(130), /is-running is-stopped[\s\S]*stopped · 12s/)
+  // Nothing left to stop: only running scripts have the button.
+  for (const exitCode of [0, 2, 130]) assert.ok(!ended(exitCode).includes('data-action="stop"'))
+  assert.match(renderBody(state({ tab: 'running' })), /data-action="stop"/)
 })
 
 test('shows the worker notice and errors', () => {

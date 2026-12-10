@@ -80,7 +80,7 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 | ▶ | Run the script in a new terminal named `<script> · <project>` |
 | `>_` | Focus the terminal of a running script |
 | ⟳ | Restart: close the terminal and run the script again |
-| ■ | Stop: close the terminal |
+| ■ | Stop a running script: close its terminal |
 | ☆ / ★ | Pin to / unpin from the Frequent tab |
 
 <kbd>Esc</kbd> clears the search box. The panel refreshes when you switch workspace or branch, and when you open or close terminals.
@@ -159,7 +159,7 @@ a notification follows, and the status bar keeps the result until the next run.
 
 - Ctrl+C marks the run as stopped, and closing its terminal removes it: neither is notified.
 - Runs go on being followed when Orca restarts. Those that ended meanwhile are marked without a notification.
-- A finished run stays listed until you close its terminal (■); clicking it runs it again.
+- A finished run stays listed until you close its terminal; clicking it runs it again.
 
 ### Files it keeps
 
