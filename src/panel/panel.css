@@ -47,7 +47,7 @@ svg { width: 100%; height: 100%; display: block; }
 .c-group_head { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; padding: 0 12px 0 6px; text-align: left; }
 .c-group_head:hover { background: var(--orca-accent); }
 .c-group_chev { width: 14px; height: 14px; flex: none; color: var(--orca-muted-foreground); transition: transform .12s; }
-.c-group.is-open .c-group_chev { transform: rotate(90deg); }
+.c-group.is-open > .c-group_head .c-group_chev { transform: rotate(90deg); }
 .c-group_icon { width: 15px; height: 15px; flex: none; }
 .c-group_name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-group_desc { flex: 1; min-width: 0; font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
