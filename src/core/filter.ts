@@ -30,6 +30,8 @@ export type ViewRequest = {
   open?: string[]
   /** The search box: every module gets its matching tasks. */
   query?: string
+  /** A workspace id: only the search or an open module changed since its last scan, which can answer. */
+  sameScanOf?: string
 }
 
 /**

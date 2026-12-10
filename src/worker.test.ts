@@ -59,6 +59,17 @@ test('scans the focused local workspace', async () => {
   assert.deepEqual(worker.refusals, [])
 })
 
+test('a search answers from the last scan, unless it was of another workspace', async () => {
+  const host = workspaceHost('local', {}, GRADLE_ROOT)
+  const worker = await mountWorker(main, { host })
+  await worker.request('scripts.scan', {})
+  const found = await worker.request('scripts.scan', { query: 'clean', sameScanOf: 'ws-1' })
+  assert.deepEqual(found.projects.find((project) => project.name === ':app')?.scripts.map((script) => script.name), ['clean'])
+  assert.equal(host.callsOf('workspace.list').length, 1)
+  await worker.request('scripts.scan', { query: 'clean', sameScanOf: 'ws-2' })
+  assert.equal(host.callsOf('workspace.list').length, 2)
+})
+
 test('refuses to scan remote workspaces', async () => {
   const worker = await mountWorker(main, { host: workspaceHost('ssh:box') })
   const result = await worker.request('scripts.scan', {})

@@ -62,14 +62,22 @@ test('toggles collapsed projects', () => {
   assert.deepEqual(store.get().collapsed, [])
 })
 
-test('scans ask for open Gradle modules and the search', async () => {
+test('scans ask for open Gradle modules and the search; only a refresh scans again', async () => {
   const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY })
   const store = createStore(request, () => {})
+  await store.refresh()
+  calls.length = 0
   await store.toggleProject('gradle:/b|:master')
   store.setQuery(' depl ')
-  await store.refresh()
+  await store.refilter()
+  assert.deepEqual(calls.splice(0), [
+    ['scripts.scan', { open: ['gradle:/b|:master'], query: '', sameScanOf: 'ws-1' }],
+    ['scripts.scan', { open: ['gradle:/b|:master'], query: 'depl', sameScanOf: 'ws-1' }]
+  ])
+  // Typing while a scan is on its way: the workspace may have changed, so the last scan cannot answer.
+  await Promise.all([store.refresh(), store.refilter()])
   assert.deepEqual(calls.filter(([name]) => name === 'scripts.scan').map(([, input]) => input), [
-    { open: ['gradle:/b|:master'], query: '' },
+    { open: ['gradle:/b|:master'], query: 'depl' },
     { open: ['gradle:/b|:master'], query: 'depl' }
   ])
 })

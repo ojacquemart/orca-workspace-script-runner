@@ -63,11 +63,29 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
 
   /** Only the newest scan answer is shown: typing fast sends several. */
   let scanSeq = 0
-  const refresh = () => {
+  /** Full scans not answered yet. */
+  let scanning = 0
+
+  /** Scans the workspace again. */
+  const refresh = async (): Promise<void> => {
     const seq = ++scanSeq
-    return guard(async () => {
+    scanning++
+    await guard(async () => {
       const [scan, runner] = await Promise.all([request('scripts.scan', viewRequest()), request('runner.state')])
       return seq === scanSeq ? { scan, runner, loading: false } : {}
+    })
+    scanning--
+  }
+
+  /** Asks for what the search or an open module now shows, from the worker's last scan. */
+  const refilter = (): Promise<void> => {
+    const id = state.scan?.workspace?.id
+    // A scan on its way may be of another workspace: its answer must not be dropped for an older one.
+    if (!id || scanning > 0) return refresh()
+    const seq = ++scanSeq
+    return guard(async () => {
+      const scan = await request('scripts.scan', { ...viewRequest(), sameScanOf: id })
+      return seq === scanSeq ? { scan } : {}
     })
   }
 
@@ -94,6 +112,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
   return {
     get: (): PanelState => state,
     refresh,
+    refilter,
     run,
     /** Row click: focus the terminal of a running script, run an idle or finished one. */
     activate: (key: string, projectPath: string, script: string) =>
@@ -111,7 +130,7 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     toggleProject: async (path: string): Promise<void> => {
       const opening = !state.collapsed.includes(path)
       patch({ collapsed: opening ? [...state.collapsed, path] : state.collapsed.filter((p) => p !== path) })
-      if (opening && isModuleId(path)) await refresh()
+      if (opening && isModuleId(path)) await refilter()
     },
     /** Opens the Run… box of a Gradle node (null closes it). */
     openCustom: (projectPath: string | null) => patch({ customFor: state.customFor === projectPath ? null : projectPath }),

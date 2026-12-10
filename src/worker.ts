@@ -143,7 +143,7 @@ const activate = (orca: OrcaWorkerApi): void => {
 
 
   orca.panels.handle('scripts.scan', async (view): Promise<ScanResult> => {
-    const { projects, ...scan } = await scanner.scan()
+    const { projects, ...scan } = scanner.lastScan(view?.sameScanOf) ?? (await scanner.scan())
     // Pinned and used scripts always go, so the Frequent tab can show them.
     const wanted = new Set([...(await pins.get()), ...(await usage.get()).map((entry) => entry.key)])
     const trimmed = trimForPanel(projects, view ?? {}, wanted)

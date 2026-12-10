@@ -72,16 +72,21 @@ document.addEventListener('keydown', (event) => {
     dispatch(el)
   }
 })
-// The worker searches Gradle module tasks (the panel does not hold them all): rescan as the person types.
+// The worker searches Gradle module tasks (the panel does not hold them all).
+let typing: ReturnType<typeof setTimeout> | undefined
+const refilterSoon = (delay: number): void => {
+  clearTimeout(typing)
+  typing = setTimeout(() => void store.refilter(), delay)
+}
 search.addEventListener('input', () => {
   store.setQuery(search.value)
-  refreshSoon(250)
+  refilterSoon(120)
 })
 search.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     search.value = ''
     store.setQuery('')
-    refreshSoon(0)
+    refilterSoon(0)
   }
 })
 
@@ -95,6 +100,14 @@ const refreshSoon = (delay = 150): void => {
 orca.plugin.on('runner.changed', (runner) => store.setRunner(runner))
 // Gradle finished (or failed) listing a build's tasks: show them.
 orca.plugin.on('gradle.changed', () => refreshSoon())
-// Fires once on subscribe with the current context, then on each focus or terminal change.
-orca.on('workspace.changed', () => refreshSoon())
+// Fires once on subscribe with the current context, then on each focus or terminal change. Agents rename
+// their terminals all the time: a new title alone is no reason to scan the disk.
+let context: string | undefined
+orca.on('workspace.changed', (event) => {
+  const { workspaceId, branch, displayName, terminals = [] } = event.context ?? {}
+  const next = JSON.stringify([workspaceId, branch, displayName, terminals.map((terminal) => terminal.id).sort()])
+  if (next === context) return
+  context = next
+  refreshSoon()
+})
 orca.settings.onDidChange(() => refreshSoon())
