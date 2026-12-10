@@ -29,6 +29,8 @@
 
 - 📦 **Monorepo aware**: lists the workspace root and every sub-folder with a `package.json` (depth configurable)
 - 🐘 **Gradle builds**: every build of the workspace (`settings.gradle(.kts)`, or a lone `build.gradle`), its modules from `include` and `includeFlat`, and, once you ask, **all** their tasks from `gradlew tasks --all`, as a build → module → task tree; run through the wrapper (`gradlew`) or a local Gradle
+- 🔗 **Your own Gradle commands**: chain tasks with `&&`, with completion over every task of the build, and keep them under a name
+- 🛟 **Second click**: tasks that must not start by accident, such as one that wipes a database, ask first
 - 🔍 **Package manager detection**: npm, pnpm, yarn, bun, from the `packageManager` field or the nearest lock file
 - ⚡ **One-click run**: click a script in the All tab to run it in a new Orca terminal; click it again to jump to that terminal
 - 🌿 **By worktree**: the Frequent and Running tabs have a section per worktree of the project, so you can run or stop a script in another one without leaving yours
@@ -83,6 +85,7 @@ Orca reloads the plugin on every save; code edits do not need a new approval.
 | ⟳ | Restart: close the terminal and run the script again |
 | ■ | Stop a running script: close its terminal |
 | ☆ / ★ | Pin to / unpin from the Frequent tab |
+| ✎ / 🗑 | Change or delete a Gradle command of your own (deleting takes a second click) |
 
 <kbd>Esc</kbd> clears the search box. The panel refreshes when you switch workspace or branch, and when you open or close terminals.
 
@@ -105,6 +108,33 @@ you click it. **General: Show in status bar** hides it, always or while nothing 
 
 The same action is in Orca's command palette as **Show frequent scripts**.
 
+### Gradle commands of your own
+
+**+ New command** on a Gradle build opens an editor for a command line and its name:
+
+```text
+Name     Reset DB and deploy
+Command  :master:initDB && :master:deployApplicationToTomcat
+```
+
+- **Completion.** Part of a name is enough: `mas init` finds `:master:initDB`. <kbd>Tab</kbd> or <kbd>Enter</kbd> puts
+  the suggestion in with its full path, <kbd>↑</kbd> <kbd>↓</kbd> choose another, <kbd>Esc</kbd> hides them. The tasks are
+  those Gradle listed for this build, else for the same build in another worktree, else the basic ones from the build files.
+- **`>_` on a module** opens the same editor with that module's tasks first: there, `clean` means `:app:clean`.
+- **Steps.** Each side of `&&` is a Gradle run of its own, started only once the one before succeeded. Tasks of a single
+  run have no certain order: with `org.gradle.parallel`, Gradle may deploy before it starts to reset the database.
+  Options such as `-x test` belong to their step.
+- **Save** lists the command under *My commands* on top of its build and pins it, so it shows in the Frequent tab of every
+  worktree of the project. Unpinning only takes it out of that tab.
+- **Run once** runs the line without keeping or counting it.
+
+A command runs in one terminal. Its row and the status bar say which step is on (`1/2 initDB`), and one notification
+follows at the end, which names the step that failed. ⟳ starts again from the first step, with the command as it is now.
+
+**Ask before running.** The tasks and scripts of this setting only start on a second click, on *Run?*, alone or
+inside a command. It holds `initDB*` at first, as such tasks often wipe a database. `*` stands for any text, and a path
+such as `:prod:deploy` names one task only.
+
 ## ⚙️ Settings
 
 **Settings → Plugins → Workspace Script Runner**
@@ -118,6 +148,7 @@ The same action is in Orca's command palette as **Show frequent scripts**.
 | Gradle: Extra arguments | Added to every Gradle run and task listing, e.g. `--offline` | empty |
 | Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
 | General: Notify when a script finishes | `Always`, `Only failures` or `Never` | `Always` |
+| General: Ask before running | Tasks and scripts that need a second click, separated by commas; empty = never ask | `initDB*` |
 | General: Show in status bar | `Always`, `Only while a script runs` or `Never` | `Always` |
 | General: Folder scan depth | Folder levels below the workspace root searched for `package.json` and Gradle builds (0 = root only, max 4) | `2` |
 | General: Frequently run count | Most used scripts in each section of the Frequent tab, pinned ones excluded (max 20) | `5` |
@@ -155,8 +186,7 @@ it: these run without a module prefix (`gradlew deployApplicationToTomcat`), so 
 module that has the task. Modules follow, collapsed; their tasks run as `gradlew :module:task`. Searching
 opens everything that matches. Builds with more than 10 modules start collapsed.
 
-**Run….** The `>_` button on a build or module asks for any command line, e.g. `clean build -x test`, run
-with that module's prefix (`:app:clean :app:build -x test`) and remembered in that module's list (✕ forgets it).
+**Your own commands.** See [below](#gradle-commands-of-your-own).
 
 **Which Gradle.** By default the build's wrapper: the `gradlew` next to the settings file, else the nearest
 one in a parent folder up to the workspace root. Commands run from the build folder:
@@ -175,7 +205,8 @@ command's exit code to a small file when it ends, however it ends:
 ```
 
 PowerShell does the same with `try { … } finally { … }`. While scripts run, the worker looks for their files
-once a second; nothing is read from your terminals. The run then turns ✓ or ✗ with its exit code and duration,
+once a second; nothing is read from your terminals. Between the steps of a Gradle command, the line also writes how many
+are done to `<id>.step`. The run then turns ✓ or ✗ with its exit code and duration,
 and a notification follows.
 
 - Ctrl+C marks the run as stopped, and closing its terminal removes it: neither is notified.
@@ -185,7 +216,7 @@ and a notification follows.
 ### Files it keeps
 
 In your user cache folder (`%LOCALAPPDATA%`, `~/Library/Caches` or `~/.cache`), under `orca-script-runner`:
-`runs/` holds the exit codes, deleted once read, and `gradle/` one task list per build, deleted after 90 days.
+`runs/` holds the exit codes and steps, deleted once the run ended, and `gradle/` one task list per build, deleted after 90 days.
 You can delete the folder at any time: Gradle builds then ask for **List all tasks** again.
 
 ## 🔐 Permissions
@@ -196,7 +227,7 @@ You can delete the folder at any time: Gradle builds then ask for **List all tas
 | `workspace:write` | Focus a script's terminal |
 | `terminal:send` | Open a terminal that runs the script, and close it on stop or restart |
 | `notifications:show` | Tell you when a script finished |
-| `storage:own` | Keep runs, run counts, pins and typed Gradle commands |
+| `storage:own` | Keep runs, run counts, pins and your Gradle commands |
 | `settings:own` | Read the settings above |
 
 The worker reads `package.json` and Gradle build files with Node on your machine, runs `gradlew tasks --all`
@@ -243,6 +274,8 @@ src/
     scan.ts               package.json projects and Gradle builds of the workspace
     gradle-tasks.ts       Gradle's task lists: asked for on click, one file per build
     favorites.ts          pins and run counts, kept once per project
+    commands.ts           the saved Gradle commands, kept once per project
+    command-help.ts       what the command editor knows of a build's tasks
     workspace.ts          the worktrees, the focused one, their terminals
     orca-cli.ts           opens the plugin's panel
     cell.ts               one stored value, held in memory and saved in order
@@ -251,6 +284,9 @@ src/
     scanner.ts            finds package.json projects
     gradle.ts             finds Gradle builds, modules and tasks
     package-manager.ts    detection, command lines and quoting
+    command-line.ts       reads a typed Gradle command: steps, tasks, options
+    complete.ts           completion and notes for the command editor
+    ask.ts                which tasks take a second click
     run-status.ts         saving the exit code, how a run ended, notification text
     status-item.ts        what the status bar shows
     sections.ts           the Frequent and Running tabs: a section per worktree
@@ -263,6 +299,8 @@ src/
     view.ts               state → HTML (pure, escaped): the tabs and the All tab
     sections-view.ts      the Frequent and Running tabs
     store.ts              panel state and actions (no DOM)
+    editor.ts             the command editor's state and actions (no DOM)
+    editor-box.ts         draws the command editor and reads its keys
     main.ts               wires the store, DOM events and Orca events
     icons.ts              SVG icons shared with the VS Code extension
   fixtures/               sample workspaces used by the worker tests
