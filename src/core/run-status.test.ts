@@ -42,6 +42,16 @@ test('tells success, failure and stopped apart', () => {
   assert.deepEqual([run(), run(0), run(1), run(130), run(-1073741510)].map(outcomeOf), [null, 'success', 'failure', 'stopped', 'stopped'])
 })
 
+test('names the tasks of a Gradle module by their full path', () => {
+  const gradle = { buildId: '/prime/PrimeBuild', taskPrefix: ':master:', wrapperDir: null }
+  assert.deepEqual(finishNotice({ ...run(0), gradle }, 'always'), { title: '✅ :master:deployApplicationToTomcat', body: 'Finished in 2m 13s' })
+  assert.equal(finishNotice({ ...run(1), gradle, script: 'clean build -x test' }, 'always')?.title, '❌ :master:clean :master:build -x test')
+  // Build-wide: no module to name, so the build stays in the text.
+  assert.deepEqual(finishNotice({ ...run(0), projectName: 'PrimeBuild', gradle: { ...gradle, taskPrefix: '' } }, 'always'), {
+    title: '✅ deployApplicationToTomcat', body: 'Finished in 2m 13s · PrimeBuild'
+  })
+})
+
 test('notifies per setting, never for a stopped run', () => {
   assert.deepEqual(finishNotice(run(0), 'always'), { title: '✅ deployApplicationToTomcat', body: 'Finished in 2m 13s · :master' })
   assert.deepEqual(finishNotice(run(1), 'failures'), { title: '❌ deployApplicationToTomcat', body: 'Failed (exit code 1) after 2m 13s · :master' })

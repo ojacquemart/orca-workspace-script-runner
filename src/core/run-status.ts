@@ -1,6 +1,7 @@
 // Knowing when a run ends, and how. Orca has no "command finished" event for plugins, so the line typed
 // into the terminal saves the command's exit code to a small file, which the worker looks for
 // (services/exit-files.ts). Nothing is read from the terminal.
+import { gradleArgs } from './gradle'
 import { powershellQuote, shellQuote } from './package-manager'
 import type { RunEntry, ShellSyntax } from './types'
 
@@ -60,8 +61,12 @@ export const isNotifyWhen = (value: unknown): value is NotifyWhen => value === '
 export const finishNotice = (run: RunEntry, when: NotifyWhen): { title: string; body: string } | null => {
   const outcome = outcomeOf(run)
   if (outcome === null || outcome === 'stopped' || when === 'never') return null
-  if (outcome === 'success') {
-    return when === 'failures' ? null : { title: `✅ ${run.script}`, body: `Finished in ${durationOf(run)} · ${run.projectName}` }
-  }
-  return { title: `❌ ${run.script}`, body: `Failed (exit code ${run.exitCode}) after ${durationOf(run)} · ${run.projectName}` }
+  if (outcome === 'success' && when === 'failures') return null
+  // A module's tasks go by their full Gradle path, which already names the module.
+  const prefix = run.gradle?.taskPrefix
+  const name = prefix ? gradleArgs(prefix, run.script) : run.script
+  const place = prefix ? '' : ` · ${run.projectName}`
+  return outcome === 'success'
+    ? { title: `✅ ${name}`, body: `Finished in ${durationOf(run)}${place}` }
+    : { title: `❌ ${name}`, body: `Failed (exit code ${run.exitCode}) after ${durationOf(run)}${place}` }
 }
