@@ -1,5 +1,6 @@
 // Panel state and actions, free of DOM so it runs in Node tests. main.ts wires it to the page.
 import type { PluginBridgeApi } from 'orca/host'
+import type { BuildTimes } from '../core/build-times'
 import type { ViewRequest } from '../core/filter'
 import { scriptKey } from '../core/runner-state'
 import type { RunAnswer, RunnerState, ScanResult, ScriptProject } from '../core/types'
@@ -19,6 +20,9 @@ export type PanelState = {
   editorAt: string | null
   /** What waits for a second click: a run's key, or "remove:<id>" for a saved command. */
   asking: string | null
+  /** How long builds took, or null while the setting is off. */
+  times: BuildTimes | null
+  timesOpen: boolean
 }
 
 /** How long a second click is waited for. */
@@ -44,7 +48,9 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     tab: 'all',
     collapsed: [],
     editorAt: null,
-    asking: null
+    asking: null,
+    times: null,
+    timesOpen: false
   }
 
   const patch = (next: Partial<PanelState>): void => {
@@ -171,6 +177,12 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     /** Shows a whole tab, whatever was searched before. */
     show: (tab: ViewTab) => patch({ tab, query: '' }),
     viewRequest,
+    /** Asks how long builds took. It is an extra: a failure only leaves it out. */
+    loadTimes: async (): Promise<void> => {
+      const times = await request('build.times').catch(() => null)
+      if (times || state.times) patch({ times })
+    },
+    toggleTimes: () => patch({ timesOpen: !state.timesOpen }),
     /** Flips a group; opening a Gradle module fetches its tasks. */
     toggleProject: async (path: string): Promise<void> => {
       const opening = !state.collapsed.includes(path)

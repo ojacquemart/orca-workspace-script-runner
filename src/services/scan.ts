@@ -79,6 +79,8 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
       if (!build) throw new Error('This Gradle build is no longer in the workspace. Refresh the panel.')
       return build
     },
+    /** Where the Gradle builds of a worktree are in it, as last looked at. */
+    buildPaths: (root: string): string[] => (found.get(root)?.builds ?? []).map((build) => build.relPath),
     /** Every project of the focused worktree with every script: see trimForPanel for what the panel gets. */
     scan: async (): Promise<ScanResult> => {
       const next = scan()

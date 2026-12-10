@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
@@ -107,6 +107,13 @@
         "description": "Added to every Gradle run, task listing included, e.g. --offline or -Pprofile=dev.",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "trackBuildTimes",
+        "title": "Gradle: Track build times",
+        "description": "Experiment. The Frequent tab says how long the Gradle builds of this project took, today and in the last 7 days, wherever they were started. Read from Gradle's own logs; nothing is saved.",
+        "type": "boolean",
+        "default": false
       },
       {
         "key": "shellSyntax",

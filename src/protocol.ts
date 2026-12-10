@@ -1,4 +1,5 @@
 // The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
+import type { BuildTimes } from './core/build-times'
 import type { ViewRequest } from './core/filter'
 import type { CommandHelp, RunAnswer, RunInput, RunnerState, ScanResult } from './core/types'
 
@@ -25,6 +26,8 @@ declare module 'orca' {
     'panel.tab': { output: { tab: 'frequent' | null } }
     /** Asks Gradle again for every task of a build, in the background; `gradle.changed` follows. */
     'gradle.refresh': { input: { buildId: string }; output: { listing: boolean } }
+    /** How long the project's Gradle builds took, from Gradle's logs; null while the setting is off. */
+    'build.times': { output: BuildTimes | null }
     /** What the command editor shows for the line typed so far. Gradle is not asked. */
     'command.help': { input: LineInput & { cursor: number }; output: CommandHelp }
     /** Runs a line that is not saved. */

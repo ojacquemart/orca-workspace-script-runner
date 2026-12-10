@@ -7,6 +7,7 @@ import type { GradleBuildInfo, RunEntry, ScriptInfo, ScriptProject } from '../co
 import { askButton, empty, endText, esc, iconButton } from './html'
 import { ICONS, PACKAGE_MANAGER_ICONS, type IconName } from './icons'
 import { frequentView, runningView } from './sections-view'
+import { timesView } from './times-view'
 import { removalOf, type PanelState, type ViewTab } from './store'
 
 /** A build with more modules than this starts collapsed. */
@@ -222,7 +223,7 @@ export const renderBody = (state: PanelState): string => {
   if (state.loading) return `<div class="c-empty"><div class="c-empty_hint">Scanning scripts…</div></div>`
   // Without a workspace to scan, what runs in the others still shows.
   if (!state.scan || (state.scan.notice && (state.tab === 'all' || state.runner.sections.length === 0))) return notice
-  if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query, state.asking)
+  if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query, state.asking) + (state.query.trim() ? '' : timesView(state.times, state.timesOpen))
   if (state.tab === 'running') return notice + runningView(state.runner, state.asking)
   return notice + allView(state, { runs: new Map(state.runner.runs.map((run) => [run.key, run])), pins: new Set(state.runner.pins), asking: state.asking })
 }

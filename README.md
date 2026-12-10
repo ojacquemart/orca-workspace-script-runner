@@ -40,6 +40,7 @@
 - 📊 **Status bar**: which scripts run, and one click to the Frequent tab
 - 🕘 **Frequent tab**: your most-run scripts, with run counts you can reset
 - ⭐ **Pin**: keep favourite scripts at the top of the Frequent tab, in every worktree of the project
+- ⏱️ **Build times** (experiment, off by default): how long you waited for this project's Gradle builds
 - 🎨 **Theme aware**: follows Orca's light and dark themes; icons match the VS Code extension
 - 💾 **Remembers**: runs, counts and pins survive Orca restarts; the panel keeps its state while hidden
 
@@ -100,6 +101,20 @@ pinned scripts, then the most used ones.
 - A script started in another worktree runs there without taking you to it; `>_` does.
 - A Gradle task shows wherever its module exists, even before you asked that worktree's Gradle for its tasks.
 
+### Build times (experiment)
+
+With **Gradle: Track build times** on, the Frequent tab ends with a line such as `Builds: you 18m today · 42m in 7 days`.
+Click it for the times by worktree.
+
+- It counts the Gradle builds of the project you are in, wherever they were started: panel, terminal or IDE. Builds that
+  Claude Code ran are shown apart. npm scripts are not counted.
+- A build counts when it ended by itself, well or not; a cancelled one, such as a server you stopped, does not.
+  Builds that ran side by side count once.
+- The times come from the logs Gradle keeps in `~/.gradle/daemon`. They are a few seconds shorter than those of the
+  panel, as they leave out Gradle's own start. Those logs do not name the tasks, so there are no times by task.
+- Nothing is saved. Gradle's logs are not a documented format: if a version changes them, its builds are not counted.
+- A deleted worktree still counts when its build was in a subfolder, such as `PrimeBuild`, that the project still has.
+
 ### Status bar
 
 The ▶ in Orca's status bar opens the panel on the Frequent tab (in about a second: Orca has no plugin call for it,
@@ -146,6 +161,7 @@ such as `:prod:deploy` names one task only.
 | Gradle: Distribution | `Wrapper (gradlew)` or `Local installation` | `Wrapper` |
 | Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |
 | Gradle: Extra arguments | Added to every Gradle run and task listing, e.g. `--offline` | empty |
+| Gradle: Track build times | Show how long this project's Gradle builds took, at the end of the Frequent tab | off |
 | Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
 | General: Notify when a script finishes | `Always`, `Only failures` or `Never` | `Always` |
 | General: Ask before running | Tasks and scripts that need a second click, separated by commas; empty = never ask | `initDB*` |
@@ -231,7 +247,8 @@ You can delete the folder at any time: Gradle builds then ask for **List all tas
 | `settings:own` | Read the settings above |
 
 The worker reads `package.json` and Gradle build files with Node on your machine, runs `gradlew tasks --all`
-itself when you click **List all tasks**, and Orca's own command line when you click its status bar item. The plugin sends nothing over the network; Gradle may
+itself when you click **List all tasks**, and Orca's own command line when you click its status bar item. With
+**Gradle: Track build times** on, it also reads Gradle's logs, and keeps only the time, the folder and who started a build, in memory. The plugin sends nothing over the network; Gradle may
 download what your build needs, as it does on the command line.
 
 ## 🆚 Compared with the VS Code extension
@@ -276,6 +293,7 @@ src/
     favorites.ts          pins and run counts, kept once per project
     commands.ts           the saved Gradle commands, kept once per project
     command-help.ts       what the command editor knows of a build's tasks
+    build-logs.ts         reads the logs of Gradle's daemons
     workspace.ts          the worktrees, the focused one, their terminals
     orca-cli.ts           opens the plugin's panel
     cell.ts               one stored value, held in memory and saved in order
@@ -287,6 +305,8 @@ src/
     command-line.ts       reads a typed Gradle command: steps, tasks, options
     complete.ts           completion and notes for the command editor
     ask.ts                which tasks take a second click
+    build-log.ts          finds builds in Gradle's logs
+    build-times.ts        how long they took, by day and worktree
     run-status.ts         saving the exit code, how a run ended, notification text
     status-item.ts        what the status bar shows
     sections.ts           the Frequent and Running tabs: a section per worktree
@@ -298,6 +318,7 @@ src/
     index.html, panel.css markup and styles (Orca theme variables)
     view.ts               state → HTML (pure, escaped): the tabs and the All tab
     sections-view.ts      the Frequent and Running tabs
+    times-view.ts         the line with the build times
     store.ts              panel state and actions (no DOM)
     editor.ts             the command editor's state and actions (no DOM)
     editor-box.ts         draws the command editor and reads its keys

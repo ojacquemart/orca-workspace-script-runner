@@ -107,6 +107,21 @@ test('a saved command is deleted by the second click; a click elsewhere starts o
   assert.equal(calls.at(-1)?.[0], 'runner.state', 'the list is read again')
 })
 
+test('build times: kept up to date, dropped when the setting goes off, and never an error of the panel', async () => {
+  const times = { today: { you: 1, claude: 0 }, week: { you: 1, claude: 0 }, worktrees: [] }
+  const answers: Record<string, unknown> = { 'build.times': null }
+  let paints = 0
+  const store = createStore(fakeBridge(answers).request, () => paints++)
+  await store.loadTimes()
+  assert.equal(paints, 0, 'off, nothing is drawn for it')
+  answers['build.times'] = times
+  await store.loadTimes()
+  assert.deepEqual(store.get().times, times)
+  answers['build.times'] = new Error('worker down')
+  await store.loadTimes()
+  assert.deepEqual([store.get().times, store.get().error], [null, null])
+})
+
 test('showing a tab clears the search', () => {
   const store = createStore(fakeBridge({}).request, () => {})
   store.setQuery('depl')

@@ -154,5 +154,16 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
 .c-notice { margin: 8px 12px; padding: 8px 10px; border-radius: 6px; font-size: 12px; background: color-mix(in srgb, #e2c08d 15%, transparent); border: 1px solid color-mix(in srgb, #e2c08d 40%, transparent); }
 .c-notice.is-danger { background: color-mix(in srgb, var(--orca-destructive) 15%, transparent); border-color: color-mix(in srgb, var(--orca-destructive) 45%, transparent); }
 .c-footer { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
+/* How long builds took */
+.c-times { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--orca-border, var(--orca-input)); font-size: 12px; color: var(--orca-muted-foreground); }
+.c-times_head, .c-times_none { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 12px; text-align: left; }
+.c-times_head:hover { background: var(--orca-accent); }
+.c-times_head b { font-weight: 600; color: var(--orca-foreground); }
+.c-times_chev { width: 14px; height: 14px; flex: none; transition: transform .12s; }
+.c-times.is-open .c-times_chev { transform: rotate(90deg); }
+.c-times_row { display: flex; align-items: baseline; gap: 6px; padding: 2px 12px 2px 32px; }
+.c-times_name { min-width: 0; color: var(--orca-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-times_hint { flex: none; font-size: 11px; }
+.c-times_spent { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
 .c-link_btn { font-size: 12px; color: var(--orca-muted-foreground); }
 .c-link_btn:hover { color: var(--orca-foreground); text-decoration: underline; }

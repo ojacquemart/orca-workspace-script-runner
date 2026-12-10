@@ -10,6 +10,8 @@ import * as main from './worker'
 /** The plugin's cache folder, for these tests only. */
 const CACHE = `${tmpdir().replace(/\\/g, '/')}/orca-script-runner-test-${Date.now().toString(36)}`
 process.env.ORCA_SCRIPT_RUNNER_DIR = CACHE
+/** Where Gradle's logs are looked for: never the real ones. */
+process.env.GRADLE_USER_HOME = `${CACHE}/gradle-home`
 
 /** A fixture folder as a file path; drops the leading slash of '/C:/...' on Windows. */
 const fixture = (name: string): string =>
@@ -492,6 +494,42 @@ test('the status bar follows the runs and keeps the last result, even after a re
   await mountWorker(plugin, { host: restarted })
   await sleep(20)
   assert.deepEqual(statuses(restarted), ['danger play'])
+})
+
+test('build times: off by default, then read from what the logs of Gradle gained', async () => {
+  const folder = `${CACHE}/gradle-home/daemon/8.14.8`
+  ensureDir(folder)
+  const server = 'org.gradle.launcher.daemon.server'
+  const time = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString().replace('Z', '+0000')
+  const started = (ago: number, dir: string, names: string) =>
+    `${time(ago)} [INFO] [${server}.DefaultIncomingConnectionHandler] Received command: Build{id=1, currentDir=${dir}}.\n${time(ago)} [DEBUG] [${server}.exec.EstablishBuildEnvironment] Configuring env variables: [${names}]\n`
+  const ended = (ago: number) => `${time(ago)} [DEBUG] [${server}.exec.ExecuteBuild] The daemon has finished executing the build.\n`
+  const minutes = (spent: { you: number; claude: number }) => [spent.you, spent.claude].map((ms) => Math.round(ms / 60_000))
+
+  // Two days ago, whatever the time is now.
+  const past = 2 * 24 * 60
+  let text = started(past + 30, `${GRADLE_ROOT}/shop`, 'PATH') + ended(past + 20) + started(past + 10, `${GRADLE_ROOT}/shop`, 'PATH, CLAUDECODE')
+  writeFileSync(`${folder}/daemon-1.out.log`, text)
+  writeFileSync(`${folder}/daemon-1.lock`, text)
+  const off = await mountWorker(plugin, { host: workspaceHost('local', {}, GRADLE_ROOT) })
+  assert.equal(await off.request('build.times'), null)
+
+  const worker = await mountWorker(plugin, { host: workspaceHost('local', {}, GRADLE_ROOT, { trackBuildTimes: true }) })
+  await worker.request('scripts.scan', {})
+  const first = await worker.request('build.times')
+  assert.deepEqual([minutes(first!.week), first!.today], [[10, 0], { you: 0, claude: 0 }])
+  assert.deepEqual(first!.worktrees.map((row) => row.name), ['monorepo'])
+  // Its last line is still being written.
+  text += ended(past + 7).slice(0, 60)
+  writeFileSync(`${folder}/daemon-1.out.log`, text)
+  assert.deepEqual(minutes((await worker.request('build.times'))!.week), [10, 0])
+  text += ended(past + 7).slice(60)
+  writeFileSync(`${folder}/daemon-1.out.log`, text)
+  assert.deepEqual(minutes((await worker.request('build.times'))!.week), [10, 3])
+  // Gradle deletes its old logs.
+  rmSync(`${folder}/daemon-1.out.log`, { force: true })
+  assert.deepEqual((await worker.request('build.times'))!.worktrees, [])
+  assert.deepEqual(worker.refusals, [])
 })
 
 test('cleans up its test folder', () => rmSync(CACHE, { recursive: true, force: true }))

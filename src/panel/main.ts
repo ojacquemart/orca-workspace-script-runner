@@ -1,5 +1,6 @@
 // Wires the store to the page: paints on change, routes clicks by data-action, follows Orca events.
 import { formatDuration } from '../core/run-status'
+import type { RunnerState } from '../core/types'
 import { createEditor } from './editor'
 import { createEditorBox } from './editor-box'
 import { ICONS } from './icons'
@@ -73,10 +74,19 @@ const openEditor = (el: HTMLElement): void => {
 // First paint shows the tabs and "Scanning scripts…" before the worker answers.
 paint(store.get())
 
+/** Builds end outside the panel too: their time is asked for whenever the tab that shows it is looked at. */
+const readTimes = (): void => {
+  if (store.get().tab === 'frequent') void store.loadTimes()
+}
+
 /** One handler per action name; each gets the element that carries the data-* attributes. */
 const actions: Record<string, (el: HTMLElement) => unknown> = {
-  refresh: () => store.refresh(),
-  tab: (el) => store.setTab(el.dataset.tab as ViewTab),
+  refresh: () => store.refresh().then(readTimes),
+  tab: (el) => {
+    store.setTab(el.dataset.tab as ViewTab)
+    readTimes()
+  },
+  times: () => store.toggleTimes(),
   toggle: (el) => store.toggleProject(el.dataset.project ?? ''),
   activate: (el) => store.activate(el.dataset.key ?? '', el.dataset.project ?? '', el.dataset.script ?? ''),
   'run-row': (el) => store.runRow(el.dataset.key ?? ''),
@@ -132,14 +142,20 @@ search.addEventListener('keydown', (event) => {
 let timer: ReturnType<typeof setTimeout> | undefined
 const refreshSoon = (delay = 150): void => {
   clearTimeout(timer)
-  timer = setTimeout(() => void store.refresh(), delay)
+  timer = setTimeout(() => void store.refresh().then(readTimes), delay)
 }
 
-orca.plugin.on('runner.changed', (runner) => store.setRunner(runner))
+const endedIn = (runner: RunnerState): string => runner.runs.filter((run) => run.finishedAt !== undefined).map((run) => run.id).join()
+orca.plugin.on('runner.changed', (runner) => {
+  const before = endedIn(store.get().runner)
+  store.setRunner(runner)
+  if (endedIn(runner) !== before) readTimes()
+})
 // A click on the status bar item: it reaches a loaded panel as an event, and one it opens through its question.
 const show = (tab: ViewTab): void => {
   search.value = ''
   store.show(tab)
+  readTimes()
 }
 orca.plugin.on('panel.show', ({ tab }) => show(tab))
 void orca.plugin.request('panel.tab').then(

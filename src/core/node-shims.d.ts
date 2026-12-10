@@ -4,12 +4,20 @@ declare module 'node:fs' {
   export function existsSync(path: string): boolean
   export function readFileSync(path: string, encoding: 'utf8'): string
   export function readdirSync(path: string, options: { withFileTypes: true }): Dirent[]
-  export function statSync(path: string): { mtimeMs: number; isDirectory(): boolean }
+  export function statSync(path: string): { mtimeMs: number; size: number; isDirectory(): boolean }
   export function mkdirSync(path: string, options: { recursive: true; mode?: number }): void
   export function rmSync(path: string, options: { force: true; recursive?: true }): void
   export function writeFileSync(path: string, text: string): void
   export function renameSync(from: string, to: string): void
   export function utimesSync(path: string, accessed: Date, modified: Date): void
+}
+
+declare module 'node:fs/promises' {
+  export type FileHandle = {
+    read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>
+    close(): Promise<void>
+  }
+  export function open(path: string, flags: 'r'): Promise<FileHandle>
 }
 
 declare module 'node:crypto' {

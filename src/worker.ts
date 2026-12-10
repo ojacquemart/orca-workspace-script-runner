@@ -2,10 +2,11 @@
 // What must survive a restart (runs, usage counts, pins, saved commands) lives in orca.storage.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { asksFirst } from './core/ask'
+import { startOfWeek, sumBuildTimes } from './core/build-times'
 import { savedId, savedScript, shortLine, stepsOf, tasksIn } from './core/command-line'
 import { trimForPanel } from './core/filter'
 import { buildNodeId, gradleArgs } from './core/gradle'
-import { isWindows } from './core/gradle-runner'
+import { isDirectory, isWindows } from './core/gradle-runner'
 import { argQuote, buildGradleCommand, buildTerminalCommand, gradleTasksCommand } from './core/package-manager'
 import { finishNotice, isFinished, nameOf, withExitFile } from './core/run-status'
 import { scriptKey } from './core/runner-state'
@@ -13,6 +14,7 @@ import { buildSections } from './core/sections'
 import { statusItem } from './core/status-item'
 import type { LastRun, RunAnswer, RunEntry, RunInput, RunnerState, ScanResult } from './core/types'
 import { expandKey, type Worktree } from './core/worktrees'
+import { createBuildLogs } from './services/build-logs'
 import { cacheDir } from './services/cache-dir'
 import { createCell } from './services/cell'
 import { createCommandHelp } from './services/command-help'
@@ -49,6 +51,7 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
   const exits = createExitFiles(cacheDir())
   const lists = createTaskLists(orca, cacheDir(), (buildId) => orca.panels.post('gradle.changed', { buildId }))
   const help = createCommandHelp(lists)
+  const buildLogs = createBuildLogs()
   const savedCommands = async (): Promise<CommandsOf> => {
     const [saved, worktrees] = await Promise.all([commands.list(), workspaces.all()])
     return (buildDir) => commandsOf(saved, buildDir, worktrees)
@@ -297,6 +300,16 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     const settings = await readSettings(orca)
     lists.request(build, gradleTasksCommand(programFor(build.wrapperDir, settings), isWindows(), settings.extraArgs))
     return { listing: true }
+  })
+
+  orca.panels.handle('build.times', async () => {
+    if (!(await readSettings(orca)).buildTimes) return null
+    await scanner.settled()
+    const { all, current } = await workspaces.place()
+    if (!current) return null
+    const now = Date.now()
+    const builds = await buildLogs.read(startOfWeek(now))
+    return sumBuildTimes({ builds, worktrees: all, current, buildPaths: scanner.buildPaths(current.path), now, isGone: (dir) => !isDirectory(dir), ignoreCase: isWindows() })
   })
 
   orca.panels.handle('command.help', async ({ buildId, module, line, cursor }) => {

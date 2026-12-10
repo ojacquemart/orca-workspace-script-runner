@@ -20,6 +20,7 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     statusBar: isShowWhen(settings.showInStatusBar) ? settings.showInStatusBar : 'always',
     ask: typeof settings.askBeforeRunning === 'string' ? settings.askBeforeRunning : DEFAULT_ASK,
     gradle: settings.scanGradle !== false,
+    buildTimes: settings.trackBuildTimes === true,
     distribution: settings.gradleDistribution === 'local' ? 'local' : 'wrapper',
     localGradle: text(settings.gradleLocalPath),
     extraArgs: text(settings.gradleArgs),
