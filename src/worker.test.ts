@@ -107,6 +107,21 @@ test('stop closes the terminal and drops the run', async () => {
   assert.deepEqual(state.runs, [])
 })
 
+test('a terminal Orca refuses to close: its script stays listed, and is not started twice', async () => {
+  const host = workspaceHost('local', { runs: [RUN] })
+  host.respond('terminal.close', () => {
+    throw hostError('action_failed')
+  })
+  const worker = await mountWorker(plugin, { host })
+  await assert.rejects(worker.request('script.stop', { key: RUN.key }), /did not let the plugin close/)
+  await assert.rejects(worker.request('script.restart', { key: RUN.key }), /did not let the plugin close/)
+  assert.deepEqual((await worker.request('runner.state')).runs.map((run) => run.key), [RUN.key])
+  assert.equal(host.callsOf('terminal.create').length, 0)
+  // Refused because it is gone: there is nothing left to stop.
+  host.respond('terminal.list', () => ({ terminals: [], truncated: false }))
+  assert.deepEqual((await worker.request('script.stop', { key: RUN.key })).runs, [])
+})
+
 test('forgets runs whose terminal was closed by hand', async () => {
   const host = workspaceHost('local', { runs: [{ ...RUN, terminalId: 'term-old' }] })
   const worker = await mountWorker(plugin, { host })

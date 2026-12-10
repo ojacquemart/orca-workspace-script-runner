@@ -90,11 +90,20 @@ export const focusQuietly = async (orca: OrcaWorkerApi, terminalId: string): Pro
   }
 }
 
-export const closeQuietly = async (orca: OrcaWorkerApi, terminalId: string): Promise<void> => {
+/**
+ * Closes the terminal of a run. False when it is still open: outside the focused workspace, Orca only lets a
+ * plugin close what it opened itself, and forgets that when the plugin is disabled.
+ */
+export const closeTerminal = async (orca: OrcaWorkerApi, { terminalId, workspaceId }: Pick<RunEntry, 'terminalId' | 'workspaceId'>): Promise<boolean> => {
   try {
     await orca.host.call('terminal.close', { terminalId })
+    return true
   } catch (error) {
-    // Already closed by hand: nothing left to stop.
     orca.log(`close failed: ${String(error)}`)
+    // Most often it was closed by hand already.
+    return orca.host.call('terminal.list', { workspaceId }).then(
+      ({ terminals }) => !terminals.some((terminal) => terminal.id === terminalId),
+      () => true
+    )
   }
 }

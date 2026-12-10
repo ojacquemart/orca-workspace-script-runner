@@ -20,7 +20,7 @@ import { createPanelOpener } from './services/orca-cli'
 import { createRuns } from './services/runs'
 import { createScanner, programFor, type CustomCommands } from './services/scan'
 import { readSettings, type Settings } from './services/settings'
-import { closeQuietly, createWorkspaces, focusQuietly } from './services/workspace'
+import { closeTerminal, createWorkspaces, focusQuietly } from './services/workspace'
 
 /** Runs that ended longer ago than this were missed while Orca was closed: they get no notification. */
 const FRESH_MS = 30_000
@@ -206,7 +206,7 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
       const previous = await runs.find(target.key)
       if (previous && !isFinished(previous)) return focusQuietly(orca, previous.terminalId)
       // Finished: run it again in a fresh terminal, replacing the old one.
-      if (previous) await closeQuietly(orca, previous.terminalId)
+      if (previous) await closeTerminal(orca, previous)
       await start(target)
       if (input.custom) {
         await custom.update((all) => {
@@ -217,11 +217,18 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     })
   })
 
+  /** Ends a run and closes its terminal. Throws, with the run still listed, when Orca leaves it open. */
+  const end = async (run: RunEntry): Promise<void> => {
+    // Out of the list first: what the dying command saves must not be reported.
+    await runs.remove(run.key)
+    if (await closeTerminal(orca, run)) return
+    await runs.add(run)
+    throw new Error(`Orca did not let the plugin close the terminal of ${run.script}. Go to that terminal to stop it.`)
+  }
+
   orca.panels.handle('script.stop', async ({ key }) => {
     const run = await runs.find(key)
-    // Out of the list first: what the dying command saves must not be reported.
-    await runs.remove(key)
-    if (run) await closeQuietly(orca, run.terminalId)
+    if (run) await end(run)
     return publish()
   })
 
@@ -229,8 +236,7 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
     once(key, async () => {
       const run = await runs.find(key)
       if (!run) return
-      await runs.remove(key)
-      await closeQuietly(orca, run.terminalId)
+      await end(run)
       const { id: _id, terminalId: _terminalId, command: _command, startedAt: _startedAt, finishedAt: _finishedAt, exitCode: _exitCode, ...target } = run
       await start(target)
     })
