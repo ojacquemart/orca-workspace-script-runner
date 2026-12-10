@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildGradleCommand, buildTerminalCommand, getRunCommand, gradleProgram, gradleTasksCommand, parsePackageManagerField, powershellQuote, shellQuote } from './package-manager'
+import { argQuote, buildGradleCommand, buildTerminalCommand, getRunCommand, gradleProgram, gradleTasksCommand, parsePackageManagerField, powershellQuote, shellQuote } from './package-manager'
 
 test('builds the run command per package manager', () => {
   assert.equal(getRunCommand('npm', 'dev'), 'npm run dev')
@@ -28,19 +28,39 @@ test('builds PowerShell commands', () => {
 
 test('Gradle commands: the wrapper by default, from the build folder', () => {
   const own = gradleProgram('C:/repo/PrimeBuild', 'wrapper', '', false)
-  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, ':app:clean :app:build'), 'cd C:/repo/PrimeBuild && ./gradlew :app:clean :app:build')
-  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, ':app:test', 'powershell'), "Set-Location -LiteralPath 'C:/repo/PrimeBuild' -ErrorAction Stop; .\\gradlew.bat :app:test")
+  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, [':app:clean :app:build']), 'cd C:/repo/PrimeBuild && ./gradlew :app:clean :app:build')
+  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, [':app:test'], 'powershell'), "Set-Location -LiteralPath 'C:/repo/PrimeBuild' -ErrorAction Stop; .\\gradlew.bat :app:test")
   const parent = gradleProgram('C:/repo', 'wrapper', '', false)
-  assert.equal(buildGradleCommand('C:/repo/sub', parent, 'build', 'posix', '--offline'), 'cd C:/repo/sub && C:/repo/gradlew build --offline')
-  assert.equal(buildGradleCommand('C:/repo/sub', parent, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo/sub' -ErrorAction Stop; & 'C:/repo/gradlew.bat' build")
+  assert.equal(buildGradleCommand('C:/repo/sub', parent, ['build'], 'posix', '--offline'), 'cd C:/repo/sub && C:/repo/gradlew build --offline')
+  assert.equal(buildGradleCommand('C:/repo/sub', parent, ['build'], 'powershell'), "Set-Location -LiteralPath 'C:/repo/sub' -ErrorAction Stop; & 'C:/repo/gradlew.bat' build")
 })
 
 test('Gradle commands: the local installation when chosen or when there is no wrapper', () => {
   assert.deepEqual(gradleProgram(null, 'wrapper', '', false), { kind: 'local', path: '', home: false })
   const home = gradleProgram('C:/repo', 'local', 'C:\\tools\\gradle-8.14\\', true)
-  assert.equal(buildGradleCommand('C:/repo', home, 'build'), 'cd C:/repo && C:/tools/gradle-8.14/bin/gradle build')
-  assert.equal(buildGradleCommand('C:/repo', home, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo' -ErrorAction Stop; & 'C:/tools/gradle-8.14/bin/gradle.bat' build")
-  assert.equal(buildGradleCommand('/r', gradleProgram(null, 'local', '', false), 'test'), 'cd /r && gradle test')
+  assert.equal(buildGradleCommand('C:/repo', home, ['build']), 'cd C:/repo && C:/tools/gradle-8.14/bin/gradle build')
+  assert.equal(buildGradleCommand('C:/repo', home, ['build'], 'powershell'), "Set-Location -LiteralPath 'C:/repo' -ErrorAction Stop; & 'C:/tools/gradle-8.14/bin/gradle.bat' build")
+  assert.equal(buildGradleCommand('/r', gradleProgram(null, 'local', '', false), ['test']), 'cd /r && gradle test')
+})
+
+test('Gradle commands of several steps: each starts once the one before succeeded, and says so', () => {
+  const own = gradleProgram('/r', 'wrapper', '', false)
+  const steps = [':a:initDB', ':a:deploy', ':b:check']
+  assert.equal(
+    buildGradleCommand('/r', own, steps, 'posix', '--offline', '/cache/runs/a1.step'),
+    'cd /r && ./gradlew :a:initDB --offline && echo 1 >| /cache/runs/a1.step && ./gradlew :a:deploy --offline && echo 2 >| /cache/runs/a1.step && ./gradlew :b:check --offline'
+  )
+  assert.equal(
+    buildGradleCommand('/r', own, steps, 'powershell', '', "C:/o'b/a1.step"),
+    "Set-Location -LiteralPath '/r' -ErrorAction Stop; .\\gradlew.bat :a:initDB; if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllText('C:/o''b/a1.step', '1'); " +
+      ".\\gradlew.bat :a:deploy; if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllText('C:/o''b/a1.step', '2'); .\\gradlew.bat :b:check } }"
+  )
+  assert.equal(buildGradleCommand('/r', own, steps.slice(1)), 'cd /r && ./gradlew :a:deploy && ./gradlew :b:check')
+})
+
+test('PowerShell: an option with a dot is quoted, as it would be cut in two', () => {
+  const quote = argQuote('powershell')
+  assert.deepEqual(['-Dorg.gradle.parallel=false', '-x', '--offline', ':a.b:c', 'a b'].map(quote), ["'-Dorg.gradle.parallel=false'", '-x', '--offline', ':a.b:c', "'a b'"])
 })
 
 test('lists tasks with the same program and extra arguments', () => {

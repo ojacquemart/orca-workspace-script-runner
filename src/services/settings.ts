@@ -1,5 +1,6 @@
 // The plugin's settings, checked and with their defaults.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { DEFAULT_ASK } from '../core/ask'
 import { isPackageManager, isShellSyntax } from '../core/package-manager'
 import { isNotifyWhen } from '../core/run-status'
 import { isShowWhen } from '../core/status-item'
@@ -17,6 +18,7 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     shell: isShellSyntax(settings.shellSyntax) ? settings.shellSyntax : 'posix',
     notify: isNotifyWhen(settings.notifyOnFinish) ? settings.notifyOnFinish : 'always',
     statusBar: isShowWhen(settings.showInStatusBar) ? settings.showInStatusBar : 'always',
+    ask: typeof settings.askBeforeRunning === 'string' ? settings.askBeforeRunning : DEFAULT_ASK,
     gradle: settings.scanGradle !== false,
     distribution: settings.gradleDistribution === 'local' ? 'local' : 'wrapper',
     localGradle: text(settings.gradleLocalPath),

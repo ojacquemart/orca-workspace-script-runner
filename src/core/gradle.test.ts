@@ -154,24 +154,23 @@ test('finds modules from the folders when settings computes its includes', () =>
 test('builds the nodes: a build-wide node with every task name and its module count, then modules', () => {
   const [shop] = findGradleBuilds(memoryFs(WORKSPACE), '/ws', 2) as [GradleBuildDef]
   const tasks = parseTasksOutput(TASKS_OUTPUT)
-  const nodes = buildNodes(shop, tasks, 'gradlew', { 'gradle:/ws/shop|:lib': ['clean build -x test'] })
+  const nodes = buildNodes(shop, tasks, 'gradlew', [{ id: 'reset0001', name: 'Reset', line: ':app:initDB && :app:deployToTomcat' }])
   assert.deepEqual(nodes.map((n) => [n.name, n.relPath, n.gradle?.taskPrefix]), [
     ['shop', 'shop', ''],
     [':app', 'app', ':app:'],
     [':dev:ldap-server', 'dev/ldap-server', ':dev:ldap-server:'],
     [':lib', 'lib', ':lib:']
   ])
-  const wide = nodes[0].scripts
+  const [saved, ...wide] = nodes[0].scripts
   assert.deepEqual(wide.map((s) => [s.name, s.modules]), [['assemble', 1], ['build', 1], ['dependencies', 1], ['deployToTomcat', 1], ['tasks', 0]])
   assert.equal(wide.find((s) => s.name === 'deployToTomcat')?.command, 'gradlew deployToTomcat')
   assert.equal(nodes[1].scripts.find((s) => s.name === 'deployToTomcat')?.command, 'gradlew :app:deployToTomcat')
-  const typed = nodes[3].scripts.find((s) => s.custom)
-  assert.deepEqual([typed?.name, typed?.command], ['clean build -x test', 'gradlew :lib:clean :lib:build -x test'])
+  assert.deepEqual([saved.name, saved.saved?.name, saved.command], ['@reset0001', 'Reset', 'gradlew :app:initDB && gradlew :app:deployToTomcat'])
 })
 
 test('rows from the build files carry no module count', () => {
   const [shop] = findGradleBuilds(memoryFs(WORKSPACE), '/ws', 2) as [GradleBuildDef]
-  const wide = buildNodes(shop, shop.fileTasks, 'gradlew', {}, false)[0].scripts
+  const wide = buildNodes(shop, shop.fileTasks, 'gradlew', [], false)[0].scripts
   assert.equal(wide.find((s) => s.name === 'deployToTomcat')?.modules, undefined)
 })
 
@@ -179,4 +178,5 @@ test('a module name from a settings file cannot add commands to the line', () =>
   assert.equal(gradleArgs(':app:', 'clean build -x test', argQuote('posix')), ':app:clean :app:build -x test')
   assert.equal(gradleArgs(':a; rm -rf ~:', 'build', argQuote('posix')), "':a; rm -rf ~:build'")
   assert.equal(gradleArgs(":a'; del x:", 'build', argQuote('powershell')), "':a''; del x:build'")
+  assert.equal(gradleArgs('', 'build && calc', argQuote('posix')), "build '&&' calc")
 })

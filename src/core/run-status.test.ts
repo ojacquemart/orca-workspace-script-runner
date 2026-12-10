@@ -52,6 +52,14 @@ test('names the tasks of a Gradle module by their full path', () => {
   })
 })
 
+test('a command of several steps goes by its name, and says which step failed', () => {
+  const reset = { gradle: { buildId: '/b', taskPrefix: '', wrapperDir: null }, projectName: 'PrimeBuild', script: '@reset0001', title: 'Reset DB and deploy', line: ':master:initDB && :master:deploy' }
+  assert.deepEqual(finishNotice({ ...run(1), ...reset }, 'always'), { title: '❌ Reset DB and deploy', body: 'Failed at step 1 of 2, :master:initDB (exit code 1) after 2m 13s' })
+  assert.deepEqual(finishNotice({ ...run(1), ...reset, step: 1 }, 'always')?.body, 'Failed at step 2 of 2, :master:deploy (exit code 1) after 2m 13s')
+  assert.deepEqual(finishNotice({ ...run(0), ...reset, step: 1 }, 'always'), { title: '✅ Reset DB and deploy', body: 'Finished in 2m 13s' })
+  assert.equal(finishNotice({ ...run(1), ...reset, line: ':master:initDB' }, 'always')?.body, 'Failed (exit code 1) after 2m 13s')
+})
+
 test('notifies per setting, never for a stopped run', () => {
   assert.deepEqual(finishNotice(run(0), 'always'), { title: '✅ deployApplicationToTomcat', body: 'Finished in 2m 13s · :master' })
   assert.deepEqual(finishNotice(run(1), 'failures'), { title: '❌ deployApplicationToTomcat', body: 'Failed (exit code 1) after 2m 13s · :master' })

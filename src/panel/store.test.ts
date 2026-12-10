@@ -61,6 +61,52 @@ test('a section row runs in the worktree it is listed under', async () => {
   assert.equal(calls.length, before)
 })
 
+test('a run that must be confirmed waits for a second click, which a double click is not', async () => {
+  const answers: Record<string, unknown> = { 'scripts.scan': SCAN, 'runner.state': EMPTY, 'script.run': { ...EMPTY, ask: true } }
+  const { calls, request } = fakeBridge(answers)
+  let now = 1000
+  const store = createStore(request, () => {}, () => now)
+  await store.refresh()
+  const runs = () => calls.filter(([name]) => name === 'script.run').map(([, input]) => (input as { sure?: boolean }).sure)
+  await store.run('/repo/web', 'dev')
+  assert.equal(store.get().asking, '/repo/web::dev')
+  now += 200
+  await store.run('/repo/web', 'dev')
+  assert.deepEqual(runs(), [undefined])
+  now += 1000
+  answers['script.run'] = RUNNING
+  await store.run('/repo/web', 'dev')
+  assert.deepEqual(runs(), [undefined, true])
+  assert.equal(store.get().asking, null)
+  assert.deepEqual(store.get().runner, RUNNING)
+  // A restart asks the same way.
+  answers['script.restart'] = { ...RUNNING, ask: true }
+  await store.restart('/repo/web::dev')
+  now += 1000
+  answers['script.restart'] = RUNNING
+  await store.restart('/repo/web::dev')
+  assert.deepEqual(calls.filter(([name]) => name === 'script.restart').map(([, input]) => input), [{ key: '/repo/web::dev' }, { key: '/repo/web::dev', sure: true }])
+})
+
+test('a saved command is deleted by the second click; a click elsewhere starts over', async () => {
+  const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': EMPTY, 'command.remove': EMPTY, 'script.run': EMPTY })
+  let now = 1000
+  const store = createStore(request, () => {}, () => now)
+  await store.refresh()
+  const removals = () => calls.filter(([name]) => name === 'command.remove').length
+  await store.removeCommand('reset0001')
+  assert.equal(store.get().asking, 'remove:reset0001')
+  now += 1000
+  await store.run('/repo/web', 'dev')
+  assert.equal(store.get().asking, null)
+  await store.removeCommand('reset0001')
+  assert.equal(removals(), 0)
+  now += 1000
+  await store.removeCommand('reset0001')
+  assert.equal(removals(), 1)
+  assert.equal(calls.at(-1)?.[0], 'runner.state', 'the list is read again')
+})
+
 test('showing a tab clears the search', () => {
   const store = createStore(fakeBridge({}).request, () => {})
   store.setQuery('depl')

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import type { RunnerState, ScanResult, SectionRow } from '../core/types'
+import type { RunEntry, RunnerState, ScanResult, SectionRow } from '../core/types'
 import type { PanelState } from './store'
 import { filterProjects, renderBody, renderTabs } from './view'
 
@@ -25,7 +25,7 @@ const runner: RunnerState = {
   ]
 }
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
-  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], customFor: null, ...patch
+  scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], editorAt: null, asking: null, ...patch
 })
 
 test('All tab lists every project with run or stop controls', () => {
@@ -133,12 +133,65 @@ test('Gradle builds: build-wide tasks shown, modules collapsed until opened or s
   assert.match(renderBody(state({ scan: GRADLE_SCAN, query: 'test' })), /data-script="test"/)
 })
 
-test('Gradle builds: status, errors and the Run… box', () => {
+test('Gradle builds: status and errors', () => {
   const failed = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], tasks: 'error' as const, error: 'Gradle failed <exit 1>' }] }
   assert.match(renderBody(state({ scan: failed })), /Gradle could not list the tasks[\s\S]*Gradle failed &lt;exit 1&gt;/)
   const fresh = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], tasks: 'files' as const, listedAt: null }] }
   assert.match(renderBody(state({ scan: fresh })), /data-action="gradle-refresh" data-build="\/repo\/shop"[^>]*>List all tasks</)
   const stale = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], stale: true }] }
   assert.match(renderBody(state({ scan: stale })), /tasks may be out of date/)
-  assert.match(renderBody(state({ scan: GRADLE_SCAN, customFor: 'gradle:/repo/shop' })), /class="c-custom_input" data-project="gradle:\/repo\/shop"/)
+})
+
+const SAVED = { id: 'reset0001', name: 'Reset <DB>', line: ':app:initDB && :app:deployToTomcat' }
+const SAVED_SCAN: ScanResult = {
+  ...GRADLE_SCAN,
+  builds: [{ ...GRADLE_SCAN.builds[0], moduleCount: 50 }],
+  projects: GRADLE_SCAN.projects.map((project, i) => (i > 0 ? project : { ...project, scripts: [{ name: '@reset0001', command: 'gradlew …', saved: SAVED }, ...project.scripts] }))
+}
+const NOTHING: RunnerState = { runs: [], pins: [], sections: [] }
+
+test('saved commands are on top of their build, even a closed one, with their own buttons', () => {
+  const html = renderBody(state({ scan: SAVED_SCAN, runner: NOTHING }))
+  assert.match(html, /My commands<[\s\S]*c-row_name">Reset &lt;DB&gt;<[\s\S]*c-row_desc">initDB → deployToTomcat</)
+  assert.match(html, /data-action="command-edit" data-id="reset0001"/)
+  assert.match(html, /data-action="command-remove" data-id="reset0001"/)
+  assert.ok(!html.includes('data-script="deployToTomcat"'), 'the build itself is closed')
+  assert.ok(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, query: 'reset' })).includes('Reset &lt;DB&gt;'))
+  assert.ok(!renderBody(state({ scan: GRADLE_SCAN, runner: NOTHING })).includes('My commands'))
+})
+
+test('a row that waits for a second click says so in words', () => {
+  const key = 'gradle:/repo/shop::@reset0001'
+  assert.match(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, asking: key })), /is-asking[\s\S]*class="c-ask_btn" data-action="run"[^>]*>Run\?</)
+  assert.match(renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, asking: 'remove:reset0001' })), /class="c-ask_btn" data-action="command-remove"[^>]*>Delete\?</)
+  const asked = renderBody(state({ tab: 'frequent', asking: '/master/web::dev' }))
+  assert.match(asked, /class="c-ask_btn" data-action="run-row" data-key="\/master\/web::dev"[^>]*>Run\?</)
+  assert.equal(asked.split('c-ask_btn').length, 2, 'only in that worktree')
+})
+
+test('a command of several steps shows where it is; one typed to run once cannot be pinned', () => {
+  const key = 'gradle:/repo/shop::@reset0001'
+  const started = { ...runner.runs[0], key, projectPath: 'gradle:/repo/shop', script: '@reset0001', tool: 'gradle' as const, title: SAVED.name, line: SAVED.line, step: 1 }
+  const one = row(key, { title: SAVED.name, place: 'initDB → deployToTomcat', packageManager: 'gradle' })
+  const listed = (run: RunEntry, shown: SectionRow): RunnerState => ({ runs: [run], pins: [], sections: [{ ...runner.sections[0], rows: [shown] }] })
+  const html = renderBody(state({ tab: 'running', runner: listed(started, one) }))
+  assert.match(html, /c-row_name">Reset &lt;DB&gt;<[\s\S]*c-row_desc">2\/2 deployToTomcat</)
+  assert.match(html, /data-action="pin"/)
+  const all = renderBody(state({ scan: SAVED_SCAN, runner: listed(started, one) }))
+  assert.match(all, /c-row_desc">2\/2 deployToTomcat</)
+  assert.ok(!all.includes('command-edit'), 'changed and deleted once it ended')
+  const once = { ...started, key: `gradle:/repo/shop::${SAVED.line}`, script: SAVED.line, title: undefined }
+  assert.ok(!renderBody(state({ tab: 'running', runner: listed(once, row(once.key, { packageManager: 'gradle' })) })).includes('data-action="pin"'))
+})
+
+test('the editor has its place under the build or module it was opened from', () => {
+  const at = (editorAt: string | null) => renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, editorAt })).indexOf('<div data-editor>')
+  assert.equal(at(null), -1)
+  const html = renderBody(state({ scan: SAVED_SCAN, runner: NOTHING }))
+  assert.match(html, /data-action="editor-new" data-project="gradle:\/repo\/shop" data-build="\/repo\/shop"/)
+  assert.ok(at('gradle:/repo/shop') > 0)
+  assert.equal(at('gradle:/repo/shop|:app'), -1, 'its module is hidden while the build is closed')
+  const open = renderBody(state({ scan: GRADLE_SCAN, runner: NOTHING, editorAt: 'gradle:/repo/shop|:app' }))
+  assert.match(open, /data-module="app"[\s\S]*<div data-editor>/)
+  assert.ok(!renderBody(state()).includes('editor-new'), 'no Gradle, no button')
 })

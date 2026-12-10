@@ -9,8 +9,13 @@ const [master, fix, tool] = [tree('master'), tree('fix'), tree('tool', 'other')]
 /** Every worktree has a module :app, which takes any task, and a package.json with `dev`; only master has `old`. */
 const nodesOf = ({ path }: Worktree): Map<string, SectionNode> =>
   new Map<string, SectionNode>([
-    [`gradle:${path}|:app`, { name: ':app', packageManager: 'gradle', gradle: { buildId: path, taskPrefix: ':app:' }, place: '', commandOf: (task) => `gradlew :app:${task}` }],
-    [`${path}/web`, { name: 'web', packageManager: 'npm', place: 'web', commandOf: (script) => (script === 'dev' || (script === 'old' && path === master.path) ? 'vite' : null) }]
+    [`gradle:${path}|:app`, { name: ':app', packageManager: 'gradle', gradle: { buildId: path, taskPrefix: ':app:' }, place: '', scriptOf: (task) => ({ command: `gradlew :app:${task}` }) }],
+    [`${path}/web`, { name: 'web', packageManager: 'npm', place: 'web', scriptOf: (script) => (script === 'dev' || (script === 'old' && path === master.path) ? { command: 'vite' } : null) }],
+    // A build, with one saved command.
+    [`gradle:${path}`, {
+      name: 'shop', packageManager: 'gradle', gradle: { buildId: path, taskPrefix: '' }, place: '',
+      scriptOf: (script) => (script === '@reset0001' ? { command: 'gradlew :a:x && gradlew :a:y', title: 'Reset', place: 'x → y' } : script.startsWith('@') ? null : { command: `gradlew ${script}` })
+    }]
   ])
 
 const run = (one: Worktree, node: string, script: string, startedAt: number, ended?: number): RunEntry => ({
@@ -60,6 +65,14 @@ test('a run stays listed when its script or its worktree is gone', () => {
   const [section, lost] = sectionsOf({ runs: [run(fix, '/ws/fix/web', 'removed', 1), run(tree('deleted'), '/ws/deleted/web', 'dev', 2)] })
   assert.deepEqual(section.rows.map((row) => [row.script, row.command]), [['removed', 'saved command']])
   assert.deepEqual([lost.name, lost.rows.map((row) => row.key)], ['Other workspaces', ['/ws/deleted/web::dev']])
+})
+
+test('a saved command shows in every worktree under its name; one typed to run once only while its run is listed', () => {
+  const sections = sectionsOf({ pins: ['gradle:{shop}::@reset0001', 'gradle:{shop}::@deleted01'] })
+  assert.deepEqual(sections.map(({ rows }) => rows.map(({ script, title, place }) => [script, title, place])), [[['@reset0001', 'Reset', 'x → y']], [['@reset0001', 'Reset', 'x → y']]])
+  const line = ':a:x && :a:y'
+  const typed = { ...run(fix, 'gradle:/ws/fix', line, 1), line, tool: 'gradle' as const, gradle: { buildId: '/ws/fix', taskPrefix: '', wrapperDir: null } }
+  assert.deepEqual(sectionsOf({ runs: [typed] })[0].rows.map(({ script, title, command }) => [script, title, command]), [[line, undefined, 'saved command']])
 })
 
 test('worktrees with the same name are told apart by their folder, and a folder listed twice is one section', () => {

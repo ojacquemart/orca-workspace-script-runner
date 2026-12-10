@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
@@ -139,6 +139,13 @@
           "Only failures",
           "Never"
         ]
+      },
+      {
+        "key": "askBeforeRunning",
+        "title": "General: Ask before running",
+        "description": "Tasks and scripts that need a second click to start, separated by commas; * stands for any text. Also asked for a saved command that contains one. Empty: never ask.",
+        "type": "string",
+        "default": "initDB*"
       },
       {
         "key": "showInStatusBar",

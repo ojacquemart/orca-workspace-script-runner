@@ -1,8 +1,9 @@
 // Gradle support, pure logic over a tiny file port: finds the Gradle builds of a workspace and their
 // modules, lists tasks from the build files (instant) or from `gradlew tasks --all` output (complete),
 // and turns a build into the panel's nodes. Never runs Gradle itself: see gradle-runner.ts.
+import { isTask, joinSteps, savedScript, stepsOf } from './command-line'
 import type { FsPort } from './scanner'
-import type { GradleBuildInfo, ScriptInfo, ScriptProject } from './types'
+import type { GradleBuildInfo, SavedCommand, ScriptInfo, ScriptProject } from './types'
 
 const SETTINGS_FILES = ['settings.gradle.kts', 'settings.gradle'] as const
 const BUILD_FILES = ['build.gradle.kts', 'build.gradle'] as const
@@ -133,12 +134,6 @@ export const declaredTasks = (script: string | null): string[] => {
   return [...names]
 }
 
-/** Gradle options whose value is the next word, which is then not a task to prefix. */
-const OPTIONS_WITH_VALUE = new Set([
-  '-x', '--exclude-task', '-p', '--project-dir', '-I', '--init-script', '-g', '--gradle-user-home',
-  '-c', '--settings-file', '-b', '--build-file', '--console', '--warning-mode', '--priority', '--tests'
-])
-
 /**
  * Gradle arguments for a row: `clean build` in `:app` becomes `:app:clean :app:build`. Options and
  * their values stay as typed: `-x test` excludes `test` everywhere, as on the command line.
@@ -146,12 +141,7 @@ const OPTIONS_WITH_VALUE = new Set([
  */
 export const gradleArgs = (taskPrefix: string, script: string, quote: (word: string) => string = (word) => word): string => {
   const words = script.split(/\s+/).filter(Boolean)
-  return words
-    .map((word, i) => {
-      const isValue = i > 0 && OPTIONS_WITH_VALUE.has(words[i - 1])
-      return !taskPrefix || isValue || word.startsWith('-') ? word : quote(`${taskPrefix}${word.replace(/^:+/, '')}`)
-    })
-    .join(' ')
+  return words.map((word, i) => quote(taskPrefix && isTask(words, i) ? `${taskPrefix}${word.replace(/^:+/, '')}` : word)).join(' ')
 }
 
 const byName = (a: GradleTask, b: GradleTask): number => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
@@ -308,12 +298,14 @@ const toScript = (prefix: string, launcher: string, item: GradleTask, modules?: 
   ...(modules !== undefined ? { modules } : {})
 })
 
-const customScripts = (prefix: string, launcher: string, typed: readonly string[], known: Set<string>): ScriptInfo[] =>
-  typed.filter((line) => !known.has(line)).map((line) => ({ name: line, command: `${launcher} ${gradleArgs(prefix, line)}`, group: 'custom', custom: true }))
+/** What the panel shows as the command of a typed line: "gradlew :a:x && gradlew :b:y". */
+export const lineCommand = (launcher: string, line: string): string => stepsOf(line).map((step) => `${launcher} ${joinSteps([step])}`).join(' && ')
+
+const toSavedScript = (launcher: string, { id, name, line }: SavedCommand): ScriptInfo => ({ name: savedScript(id), command: lineCommand(launcher, line), saved: { id, name, line } })
 
 /**
- * The panel nodes of one build: first the build-wide node (the root project's tasks plus every
- * module task name, run without a prefix so Gradle runs it in every module that has it), then one
+ * The panel nodes of one build: first the build-wide node (the saved commands, the root project's tasks
+ * and every module task name, run without a prefix so Gradle runs it in every module that has it), then one
  * node per module. `tasks` is what Gradle listed, or the build's fileTasks: then `fromGradle` is false
  * and build-wide rows carry no module count, since the files cannot tell which modules a shared
  * script applies to.
@@ -322,7 +314,7 @@ export const buildNodes = (
   build: GradleBuildDef,
   tasks: ModuleTasks,
   launcher: string,
-  custom: Readonly<Record<string, readonly string[]>> = {},
+  saved: readonly SavedCommand[] = [],
   fromGradle = true
 ): ScriptProject[] => {
   const relOf = new Map(build.modules.map((module) => [module.path, module.relPath]))
@@ -345,7 +337,7 @@ export const buildNodes = (
       path: wideId,
       relPath: build.relPath,
       packageManager: 'gradle',
-      scripts: [...wideScripts, ...customScripts('', launcher, custom[wideId] ?? [], new Set(wide.keys()))],
+      scripts: [...saved.map((command) => toSavedScript(launcher, command)), ...wideScripts],
       gradle: { buildId: build.dir, taskPrefix: '' }
     }
   ]
@@ -358,7 +350,7 @@ export const buildNodes = (
       path: id,
       relPath: relOf.get(path) ?? path.split(':').join('/'),
       packageManager: 'gradle',
-      scripts: [...list.map((item) => toScript(prefix, launcher, item)), ...customScripts(prefix, launcher, custom[id] ?? [], new Set(list.map((t) => t.name)))],
+      scripts: list.map((item) => toScript(prefix, launcher, item)),
       gradle: { buildId: build.dir, taskPrefix: prefix }
     })
   }

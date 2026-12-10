@@ -66,13 +66,21 @@ export const createRuns = (orca: OrcaWorkerApi, exits: ExitFiles, events: RunEve
     return closed
   }
 
-  /** Marks the runs whose exit file showed up. */
+  /** Marks the runs whose exit file showed up, and those that came to their next step. */
   const collect = async (): Promise<void> => {
     const ended = new Map<string, RunEntry>()
+    const moved = new Map<string, RunEntry>()
     for (const run of await cell.get()) {
       if (isFinished(run)) continue
       const exit = exits.read(run.id)
-      if (exit) ended.set(run.id, { ...run, exitCode: exit.code, finishedAt: Math.max(run.startedAt, exit.at) })
+      const step = run.line ? exits.step(run.id) : 0
+      const now = step > (run.step ?? 0) ? { ...run, step } : run
+      if (exit) ended.set(run.id, { ...now, exitCode: exit.code, finishedAt: Math.max(run.startedAt, exit.at) })
+      else if (now !== run) moved.set(run.id, now)
+    }
+    if (moved.size > 0) {
+      await cell.update((runs) => runs.map((run) => moved.get(run.id) ?? run)).catch(saveFailed)
+      if (ended.size === 0) events.changed()
     }
     if (ended.size === 0) return
     // Closing a terminal kills its command, which may save a failure on its way out: that is no news.

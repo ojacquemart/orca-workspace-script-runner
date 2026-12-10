@@ -1,19 +1,20 @@
 // What a worktree holds: its package.json projects and Gradle builds. The focused one goes to the panel
 // with every script; the others only say which scripts they have.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { buildInfo, buildNodes, findGradleBuilds, gradleArgs, type GradleBuildDef } from '../core/gradle'
+import { savedId, shortLine } from '../core/command-line'
+import { buildInfo, buildNodes, findGradleBuilds, gradleArgs, lineCommand, type GradleBuildDef } from '../core/gradle'
 import { fingerprint, isDirectory } from '../core/gradle-runner'
 import { scanFs } from '../core/node-fs'
 import { gradleLabel, gradleProgram, type GradleProgram } from '../core/package-manager'
 import { scanProjects } from '../core/scanner'
 import type { SectionNode, SectionNodes } from '../core/sections'
-import type { GradleBuildInfo, ScanResult, ScriptProject } from '../core/types'
+import type { GradleBuildInfo, SavedCommand, ScanResult, ScriptProject } from '../core/types'
 import type { TaskLists } from './gradle-tasks'
 import { readSettings, type Settings } from './settings'
 import type { Workspaces } from './workspace'
 
-/** Commands typed with Run…, by Gradle node. */
-export type CustomCommands = Record<string, string[]>
+/** The saved commands of a build, by its folder. */
+export type CommandsOf = (buildDir: string) => readonly SavedCommand[]
 
 /** How long what was found in a worktree answers for it; the focused one is looked at again on each scan. */
 const KEPT_MS = 5 * 60 * 1000
@@ -25,7 +26,7 @@ export type Scanner = ReturnType<typeof createScanner>
 
 type Found = { at: number; js: ScriptProject[]; builds: GradleBuildDef[] }
 
-export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists: TaskLists, typedCommands: () => Promise<CustomCommands>) => {
+export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists: TaskLists, savedCommands: () => Promise<CommandsOf>) => {
   /** Builds seen so far, by id, so runs and refreshes find their folder and wrapper. */
   const builds = new Map<string, GradleBuildDef>()
   const found = new Map<string, Found>()
@@ -43,11 +44,11 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
   const listGradle = async (defs: readonly GradleBuildDef[], settings: Settings): Promise<{ projects: ScriptProject[]; builds: GradleBuildInfo[] }> => {
     const projects: ScriptProject[] = []
     const infos: GradleBuildInfo[] = []
-    const typed = await typedCommands()
+    const commandsOf = await savedCommands()
     for (const build of defs) {
       const list = lists.get(build.dir)
       const listed = Boolean(list?.tasks)
-      projects.push(...buildNodes(build, list?.tasks ?? build.fileTasks, gradleLabel(programFor(build.wrapperDir, settings)), typed, listed))
+      projects.push(...buildNodes(build, list?.tasks ?? build.fileTasks, gradleLabel(programFor(build.wrapperDir, settings)), commandsOf(build.dir), listed))
       infos.push(
         buildInfo(build, {
           tasks: lists.isListing(build.dir) ? 'loading' : list?.error ? 'error' : listed ? 'gradle' : 'files',
@@ -92,13 +93,14 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
      * Where scripts can run in a worktree. A Gradle node takes any task: only Gradle knows them all, and it
      * is never asked unprompted, so a pinned task shows in a new worktree as soon as its module is there.
      */
-    nodesOf: (root: string, settings: Settings): SectionNodes => {
+    nodesOf: (root: string, settings: Settings, commandsOf: CommandsOf): SectionNodes => {
       const known = found.get(root)
       const { js, builds: defs } = known && Date.now() - known.at < KEPT_MS ? known : look(root, settings)
       const nodes = new Map<string, SectionNode>()
       for (const { name, path, relPath, packageManager, scripts } of js) {
         const place = relPath === '.' ? '' : name
-        nodes.set(path, { name, packageManager, place, commandOf: (script) => scripts.find((one) => one.name === script)?.command ?? null })
+        const commands = new Map(scripts.map((script) => [script.name, { command: script.command }]))
+        nodes.set(path, { name, packageManager, place, scriptOf: (script) => commands.get(script) ?? null })
       }
       // A module's tasks go by its name: the build only needs saying when another one has such a module too.
       const modulesOf = (build: GradleBuildDef): string[] => build.modules.map((module) => `:${module.path}`)
@@ -107,9 +109,15 @@ export const createScanner = (orca: OrcaWorkerApi, workspaces: Workspaces, lists
         const launcher = gradleLabel(programFor(build.wrapperDir, settings))
         // The module names are enough: no tasks.
         const modules = Object.fromEntries(Object.keys(lists.peek(build.dir)?.tasks ?? build.fileTasks).map((path) => [path, []]))
+        const scriptOf = (prefix: string, script: string): ReturnType<SectionNode['scriptOf']> => {
+          const id = savedId(script)
+          if (!id) return { command: `${launcher} ${gradleArgs(prefix, script)}` }
+          const saved = commandsOf(build.dir).find((one) => one.id === id)
+          return saved ? { command: lineCommand(launcher, saved.line), title: saved.name, place: shortLine(saved.line) } : null
+        }
         for (const { name, path, gradle } of buildNodes(build, modules, launcher)) {
           const place = gradle?.taskPrefix ? (isShared(name) ? build.name : '') : defs.length > 1 ? build.name : ''
-          nodes.set(path, { name, packageManager: 'gradle', gradle, place, commandOf: (script) => `${launcher} ${gradleArgs(gradle?.taskPrefix ?? '', script)}` })
+          nodes.set(path, { name, packageManager: 'gradle', gradle, place, scriptOf: (script) => scriptOf(gradle?.taskPrefix ?? '', script) })
         }
       }
       return nodes

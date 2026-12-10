@@ -20,6 +20,16 @@ test('names the script that runs, counts several, whatever ended before', () => 
   assert.ok(long.visible && long.text.length === 48 && long.text.endsWith('…'))
 })
 
+test('a command of several steps: its name and where it is', () => {
+  const reset = { ...run('@reset0001'), title: 'Reset DB and deploy', line: ':m:initDB && :m:deployApplicationToTomcat', gradle: { buildId: '/b', taskPrefix: '', wrapperDir: null } }
+  const text = (step?: number) => {
+    const item = statusItem([{ ...reset, ...(step === undefined ? {} : { step }) }], null, 'always')
+    return item.visible && item.text
+  }
+  assert.equal(text(), 'Reset DB and deploy · 1/2 initDB')
+  assert.equal(text(1), 'Reset DB and deploy · 2/2 deployApplicationToTomcat')
+})
+
 test('otherwise only an icon, red until a failure was looked at', () => {
   const idle = { visible: true, text: '', icon: 'play' }
   assert.deepEqual(statusItem([], null, 'always'), { ...idle, tone: 'neutral', tooltip: 'Frequent scripts' })

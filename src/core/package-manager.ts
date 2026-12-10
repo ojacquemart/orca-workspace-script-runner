@@ -68,7 +68,8 @@ export const argQuote =
   (shell: ShellSyntax) =>
   (value: string): string => {
     if (shell === 'posix') return shellQuote(value)
-    return /^[\w%+=:./-]+$/.test(value) ? value : powershellQuote(value)
+    // PowerShell cuts a bare "-Da.b=c" in two at the dot.
+    return /^[\w%+=:./-]+$/.test(value) && !/^-.*[.:]/.test(value) ? value : powershellQuote(value)
   }
 
 export const getRunCommand = (manager: PackageManager, script: string, shell: ShellSyntax = 'posix'): string =>
@@ -104,13 +105,25 @@ const localExecutable = (program: Extract<GradleProgram, { kind: 'local' }>, win
 
 const withExtra = (args: string, extraArgs: string): string => [args, extraArgs.trim()].filter(Boolean).join(' ')
 
-/** The line for a Gradle row: enter the build folder, then run the tasks with the build's program. */
+/**
+ * Runs each command once the one before succeeded; `stepFile` gets how many did, so that the panel can say
+ * which one is on. PowerShell 5 has no "&&".
+ */
+const chain = (commands: readonly string[], shell: ShellSyntax, stepFile: string): string =>
+  commands.reduceRight((rest, command, i) =>
+    shell === 'powershell'
+      ? `${command}; if ($LASTEXITCODE -eq 0) { ${stepFile && `[IO.File]::WriteAllText(${powershellQuote(stepFile)}, '${i + 1}'); `}${rest} }`
+      : `${command} && ${stepFile && `echo ${i + 1} >| ${shellQuote(stepFile)} && `}${rest}`
+  )
+
+/** The line for a Gradle row: enter the build folder, then run the tasks with the build's program, one step after the other. */
 export const buildGradleCommand = (
   buildDir: string,
   program: GradleProgram,
-  args: string,
+  steps: readonly string[],
   shell: ShellSyntax = 'posix',
-  extraArgs = ''
+  extraArgs = '',
+  stepFile = ''
 ): string => {
   const powershell = shell === 'powershell'
   let exe: string
@@ -123,7 +136,7 @@ export const buildGradleCommand = (
   } else {
     exe = powershell ? `& ${powershellQuote(localExecutable(program, true))}` : shellQuote(localExecutable(program, false))
   }
-  return inFolder(buildDir, `${exe} ${withExtra(args, extraArgs)}`, shell)
+  return inFolder(buildDir, chain(steps.map((args) => `${exe} ${withExtra(args, extraArgs)}`), shell, stepFile), shell)
 }
 
 /** Quotes a value for cmd.exe, which runs the task listing on Windows. */

@@ -9,6 +9,12 @@ export const esc = (value: string): string =>
 export const iconButton = (icon: IconName, action: string, label: string, data: string, extra = ''): string =>
   `<button class="c-row_btn ${extra}" data-action="${action}" ${data} title="${esc(label)}" aria-label="${esc(label)}">${ICONS[icon]}</button>`
 
+/** A button that starts something. While a second click is waited for, it says so in words. */
+export const askButton = (icon: IconName, action: string, label: string, data: string, asking: boolean, question = 'Run?'): string =>
+  asking
+    ? `<button class="c-ask_btn" data-action="${action}" ${data} title="Click again: ${esc(label)}" aria-label="${esc(`${question} Click again: ${label}`)}">${question}</button>`
+    : iconButton(icon, action, label, data)
+
 export const empty = (title: string, hint: string): string =>
   `<div class="c-empty"><div class="c-empty_title">${esc(title)}</div><div class="c-empty_hint">${esc(hint)}</div></div>`
 

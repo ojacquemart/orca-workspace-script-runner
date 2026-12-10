@@ -17,7 +17,7 @@ export const filterProjects = (projects: readonly ScriptProject[], query: string
       ...project,
       scripts: matches(needle, project.name, project.relPath)
         ? project.scripts
-        : project.scripts.filter((s) => matches(needle, s.name, s.command, s.group ?? ''))
+        : project.scripts.filter((s) => matches(needle, s.saved?.name ?? s.name, s.command, s.group ?? ''))
     }))
     .filter((project) => project.scripts.length > 0)
 }

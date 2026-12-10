@@ -245,21 +245,122 @@ test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', 
   assert.deepEqual(projects.filter((p) => p.gradle?.buildId === `${GRADLE_ROOT}/shop`).map((p) => p.name), ['shop', ':app', ':lib'])
 })
 
-test('runs a Gradle task from the build folder with the wrapper, then remembers typed commands', async () => {
+test('runs a Gradle task from the build folder with the wrapper', async () => {
   const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'posix', gradleArgs: '--offline' })
   const worker = await mountWorker(plugin, { host })
   const { projects } = await worker.request('scripts.scan', {})
   const app = projects.find((p) => p.name === ':app')!
-  await worker.request('script.run', {
-    workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, packageManager: 'gradle', script: 'clean build -x test',
-    gradle: app.gradle, custom: true
-  })
-  assert.deepEqual(plainCommands(host), [`cd ${GRADLE_ROOT}/shop && ./gradlew :app:clean :app:build -x test --offline`])
-  const rescan = await worker.request('scripts.scan', { open: [app.path] })
-  assert.ok(rescan.projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom && s.name === 'clean build -x test'))
-  await worker.request('custom.remove', { projectPath: app.path, script: 'clean build -x test' })
-  assert.deepEqual((await worker.request('runner.state')).sections[0].rows.map((row) => row.count), [0], 'only its run is left')
-  assert.ok(!(await worker.request('scripts.scan', { open: [app.path] })).projects.find((p) => p.name === ':app')?.scripts.some((s) => s.custom))
+  await worker.request('script.run', { workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, packageManager: 'gradle', script: 'clean', gradle: app.gradle })
+  assert.deepEqual(plainCommands(host), [`cd ${GRADLE_ROOT}/shop && ./gradlew :app:clean --offline`])
+})
+
+const SHOP = `${GRADLE_ROOT}/shop`
+const LINE = { buildId: SHOP, module: null, line: ':app:initDB && :app:deploy' }
+/** Marks the nth started command as done with its first step, the way its shell does. */
+const endStep = (host: Host, step: number, nth = -1) => writeFileSync(/[\w:/.-]+\/runs\/[a-z0-9]+\.step/.exec(commands(host).at(nth) ?? '')![0], `${step}\n`)
+
+test('a saved command: pinned at once, run step by step, changed and deleted', async () => {
+  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'posix', askBeforeRunning: '' })
+  const worker = await mountWorker(plugin, { host })
+  await worker.request('scripts.scan', {})
+  const { sections } = await worker.request('command.save', { ...LINE, name: ' Reset  DB ' })
+  const row = sections[0].rows[0]
+  assert.deepEqual([row.title, row.place, row.pinned, row.count], ['Reset DB', 'initDB → deploy', true, 0])
+  await assert.rejects(worker.request('command.save', { ...LINE, name: 'reset db' }), /already a command named reset db/)
+  await assert.rejects(worker.request('command.save', { ...LINE, name: '' }), /a name/)
+  await assert.rejects(worker.request('command.save', { ...LINE, name: 'x', line: ':app:a &&' }), /both sides/)
+
+  const { key, title: _title, command: _command, place: _place, count: _count, pinned: _pinned, ...input } = row
+  const started = await worker.request('script.run', input)
+  const step = /\S+\.step/.exec(commands(host)[0])![0]
+  assert.deepEqual(plainCommands(host), [`cd ${SHOP} && ./gradlew :app:initDB && echo 1 >| ${step} && ./gradlew :app:deploy`])
+  assert.deepEqual((host.callsOf('terminal.create') as { title: string }[]).map((call) => call.title), ['Reset DB · shop'])
+  assert.equal(started.runs[0].command, `cd ${SHOP} && ./gradlew :app:initDB && ./gradlew :app:deploy`, 'shown without what follows the steps')
+  endStep(host, 1)
+  assert.equal((await worker.request('runner.state')).runs[0].step, 1)
+  endRun(host, 1)
+  await worker.request('runner.state')
+  await sleep(20)
+  assert.deepEqual((host.callsOf('notifications.show') as { title: string; body: string }[]).map(({ title, body }) => [title, body.replace(/after .*/, '')]), [
+    ['❌ Reset DB', 'Failed at step 2 of 2, :app:deploy (exit code 1) ']
+  ])
+
+  // Changed: the same pin and count, and a restart runs what it says now, from the first step.
+  const [saved] = (await worker.request('scripts.scan', {})).projects.flatMap((project) => project.scripts).filter((script) => script.saved)
+  const changed = await worker.request('command.save', { ...LINE, id: saved.saved!.id, name: 'Redeploy', line: ':app:deploy && :app:check' })
+  assert.deepEqual(changed.sections[0].rows.map((one) => [one.title, one.pinned, one.count]), [['Redeploy', true, 1]])
+  const again = await worker.request('script.restart', { key })
+  assert.match(plainCommands(host)[1], /:app:deploy && echo 1 .* :app:check$/)
+  assert.deepEqual([again.runs[0].title, again.runs[0].step, again.runs[0].finishedAt], ['Redeploy', undefined, undefined])
+
+  // Deleted while it runs: the run stays, its pin and count go.
+  const left = await worker.request('command.remove', { id: saved.saved!.id })
+  assert.deepEqual(left.sections[0].rows.map((one) => [one.title, one.pinned, one.count]), [['Redeploy', false, 0]])
+  await worker.request('script.stop', { key })
+  assert.deepEqual(host.data().storage.commands, [])
+  await assert.rejects(worker.request('script.run', input), /was deleted/)
+})
+
+test('a command run once is followed like any other, but neither saved nor counted', async () => {
+  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'powershell' })
+  const worker = await mountWorker(plugin, { host })
+  await worker.request('scripts.scan', {})
+  const { runs, sections } = await worker.request('command.run', { workspaceId: 'ws-1', buildId: SHOP, module: 'app', line: 'clean -x test && :lib:build' })
+  assert.deepEqual([runs[0].line, runs[0].title], [':app:clean -x test && :lib:build', undefined])
+  assert.match(commands(host)[0], /gradlew\.bat :app:clean -x test; if \(\$LASTEXITCODE -eq 0\) \{ .*gradlew\.bat :lib:build \}/)
+  assert.equal(sections[0].rows.length, 1)
+  assert.deepEqual([host.data().storage.usage ?? [], host.data().storage.commands ?? [], host.data().storage.pins ?? []], [[], [], []])
+  // Its restart runs the same line.
+  await worker.request('script.restart', { key: runs[0].key })
+  assert.equal(host.callsOf('terminal.create').length, 2)
+})
+
+test('tasks of the setting "Ask before running" start only once confirmed, whatever runs them', async () => {
+  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'posix' })
+  const worker = await mountWorker(plugin, { host })
+  const app = (await worker.request('scripts.scan', {})).projects.find((p) => p.name === ':app')!
+  const started = () => host.callsOf('terminal.create').length
+  const task = { workspaceId: 'ws-1', projectPath: app.path, projectName: app.name, packageManager: 'gradle' as const, script: 'initDB', gradle: app.gradle }
+  assert.equal((await worker.request('script.run', task)).ask, true)
+  const once = { ...LINE, workspaceId: 'ws-1' }
+  assert.equal((await worker.request('command.run', once)).ask, true)
+  assert.equal(started(), 0)
+  const sure = await worker.request('command.run', { ...once, sure: true })
+  assert.deepEqual([sure.ask, started()], [undefined, 1])
+  // It runs: going to its terminal asks nothing, starting it again does and leaves the run alone.
+  assert.equal((await worker.request('command.run', once)).ask, undefined)
+  assert.equal((await worker.request('script.restart', { key: sure.runs[0].key })).ask, true)
+  assert.deepEqual([started(), host.callsOf('terminal.close').length], [1, 0])
+  assert.equal((await worker.request('script.restart', { key: sure.runs[0].key, sure: true })).ask, undefined)
+  assert.deepEqual([started(), host.callsOf('terminal.close').length], [2, 1])
+  // Not on the list.
+  assert.equal((await worker.request('script.run', { ...task, script: 'clean' })).ask, undefined)
+})
+
+test('saved commands and completion in the other worktrees of a project', async () => {
+  const host = twoWorktrees({}, { shellSyntax: 'posix', askBeforeRunning: '' })
+  const worker = await mountWorker(plugin, { host })
+  await worker.request('scripts.scan', {})
+  // Gradle listed the tasks of the other worktree only.
+  const other = `${GRADLE_ROOT}/tools`
+  const file = (build: string) => `${CACHE}/gradle/${createHash('sha256').update(build).digest('hex').slice(0, 32)}.json`
+  rmSync(file(SHOP), { force: true })
+  const listed = { '': [], app: [{ name: 'initDB', group: 'database', description: 'Wipes it' }, { name: 'deploy', group: '', description: '' }] }
+  writeFileSync(file(other), JSON.stringify({ version: 1, build: other, fingerprint: 'x', listedAt: 5, error: null, tasks: listed }))
+  const fresh = await mountWorker(plugin, { host })
+  await fresh.request('scripts.scan', {})
+  const help = await fresh.request('command.help', { buildId: SHOP, module: null, line: 'ap init', cursor: 7 })
+  assert.deepEqual([help.source, help.items, help.notes], ['other', [{ path: ':app:initDB', group: 'database', description: 'Wipes it' }], []])
+
+  const { sections } = await fresh.request('command.save', { buildId: SHOP, module: 'app', name: 'Reset', line: 'initdb && deploy' })
+  assert.deepEqual(sections.map((section) => section.rows.map((row) => [row.title, row.command])), Array(2).fill([['Reset', 'gradlew :app:initDB && gradlew :app:deploy']]))
+  assert.deepEqual((host.data().storage.commands as { build: string }[]).map((one) => one.build), ['gradle:{git:shop}'])
+  const { key: _key, title: _title, command: _command, place: _place, count: _count, pinned: _pinned, ...input } = sections[1].rows[0]
+  await fresh.request('script.run', input)
+  assert.match(plainCommands(host)[0], new RegExp(`^cd ${other} && \\./gradlew :app:initDB && `))
+  // Run from the panel, it is now offered before anything is typed? Only single tasks are.
+  assert.deepEqual((await fresh.request('command.help', { buildId: SHOP, module: null, line: '', cursor: 0 })).items, [])
+  saveTaskLists()
 })
 
 test('uses the local installation when chosen', async () => {

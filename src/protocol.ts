@@ -1,8 +1,11 @@
 // The panel <-> worker contract, declared once: src/panel/store.ts and src/worker.ts both read it.
 import type { ViewRequest } from './core/filter'
-import type { RunInput, RunnerState, ScanResult } from './core/types'
+import type { CommandHelp, RunAnswer, RunInput, RunnerState, ScanResult } from './core/types'
 
 export type KeyInput = { key: string }
+
+/** A Gradle command line as typed. Bare task names are those of `module` (its path without the first colon), when the editor was opened from one. */
+export type LineInput = { buildId: string; module: string | null; line: string }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -11,9 +14,9 @@ declare module 'orca' {
     /** Runs, pins and the sections of the Frequent and Running tabs; runs whose terminal was closed are dropped. */
     'runner.state': { output: RunnerState }
     /** Runs a script in a new terminal, or focuses its terminal when it already runs. Orca only goes to the terminal when the script runs in the focused worktree. */
-    'script.run': { input: RunInput; output: RunnerState }
+    'script.run': { input: RunInput; output: RunAnswer }
     'script.stop': { input: KeyInput; output: RunnerState }
-    'script.restart': { input: KeyInput; output: RunnerState }
+    'script.restart': { input: KeyInput & { sure?: boolean }; output: RunAnswer }
     'script.focus': { input: KeyInput; output: RunnerState }
     'script.pin': { input: KeyInput & { pinned: boolean }; output: RunnerState }
     /** Forgets every run count. */
@@ -22,8 +25,13 @@ declare module 'orca' {
     'panel.tab': { output: { tab: 'frequent' | null } }
     /** Asks Gradle again for every task of a build, in the background; `gradle.changed` follows. */
     'gradle.refresh': { input: { buildId: string }; output: { listing: boolean } }
-    /** Forgets a command typed with Run… for one Gradle node. */
-    'custom.remove': { input: { projectPath: string; script: string }; output: { removed: boolean } }
+    /** What the command editor shows for the line typed so far. Gradle is not asked. */
+    'command.help': { input: LineInput & { cursor: number }; output: CommandHelp }
+    /** Runs a line that is not saved. */
+    'command.run': { input: LineInput & { workspaceId: string; sure?: boolean }; output: RunAnswer }
+    /** Saves a command, pinned when it is new, or the changes to the one with this `id`. */
+    'command.save': { input: LineInput & { id?: string; name: string }; output: RunnerState }
+    'command.remove': { input: { id: string }; output: RunnerState }
   }
   interface PluginPanelEvents {
     /** The status bar item was clicked: a panel that is already loaded shows the Frequent tab. */

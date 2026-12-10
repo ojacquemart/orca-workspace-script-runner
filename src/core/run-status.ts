@@ -1,6 +1,7 @@
 // Knowing when a run ends, and how. Orca has no "command finished" event for plugins, so the line typed
 // into the terminal saves the command's exit code to a small file, which the worker looks for
 // (services/exit-files.ts). Nothing is read from the terminal.
+import { stepsOf } from './command-line'
 import { gradleArgs } from './gradle'
 import { powershellQuote, shellQuote } from './package-manager'
 import type { GradleTarget, RunEntry, ShellSyntax } from './types'
@@ -50,7 +51,14 @@ export const formatDuration = (ms: number): string => {
 export const durationOf = (run: RunEntry): string => formatDuration((run.finishedAt ?? run.startedAt) - run.startedAt)
 
 /** A run by its name: a module's tasks go by their full Gradle path, which already names the module. */
-export const nameOf = ({ gradle, script }: { gradle?: GradleTarget; script: string }): string => (gradle?.taskPrefix ? gradleArgs(gradle.taskPrefix, script) : script)
+export const nameOf = ({ gradle, script, title }: { gradle?: GradleTarget; script: string; title?: string }): string =>
+  title ?? (gradle?.taskPrefix ? gradleArgs(gradle.taskPrefix, script) : script)
+
+/** Where a failed run ended, when it had several steps: " at step 1 of 2, :master:initDB". */
+const failedStep = ({ line, step = 0 }: RunEntry): string => {
+  const steps = line ? stepsOf(line) : []
+  return steps.length > 1 ? ` at step ${step + 1} of ${steps.length}, ${steps[step]?.join(' ')}` : ''
+}
 
 /** What the setting "Notify when a script finishes" allows. */
 export type NotifyWhen = 'always' | 'failures' | 'never'
@@ -66,8 +74,8 @@ export const finishNotice = (run: RunEntry, when: NotifyWhen): { title: string; 
   if (outcome === null || outcome === 'stopped' || when === 'never') return null
   if (outcome === 'success' && when === 'failures') return null
   const name = nameOf(run)
-  const place = run.gradle?.taskPrefix ? '' : ` · ${run.projectName}`
+  const place = run.gradle?.taskPrefix || run.line ? '' : ` · ${run.projectName}`
   return outcome === 'success'
     ? { title: `✅ ${name}`, body: `Finished in ${durationOf(run)}${place}` }
-    : { title: `❌ ${name}`, body: `Failed (exit code ${run.exitCode}) after ${durationOf(run)}${place}` }
+    : { title: `❌ ${name}`, body: `Failed${failedStep(run)} (exit code ${run.exitCode}) after ${durationOf(run)}${place}` }
 }

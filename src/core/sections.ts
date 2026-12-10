@@ -1,4 +1,5 @@
 // The Frequent and Running tabs: one section per worktree, with the scripts that matter there.
+import { savedId, shortLine } from './command-line'
 import { isFinished } from './run-status'
 import { byUse, splitKey } from './runner-state'
 import type { GradleTarget, RunEntry, SectionRow, Tool, UsageEntry, WorktreeSection } from './types'
@@ -11,8 +12,8 @@ export type SectionNode = {
   gradle?: GradleTarget
   /** Where its scripts live, for the grey text of their rows. */
   place: string
-  /** The command of a script, or null when the node does not have it. */
-  commandOf: (script: string) => string | null
+  /** A script's command, and for a saved one its name and steps; null when the node does not have it. */
+  scriptOf: (script: string) => { command: string; title?: string; place?: string } | null
 }
 
 /** The nodes of one worktree, by id. */
@@ -70,16 +71,18 @@ export const buildSections = (input: SectionsInput): WorktreeSection[] => {
       const { projectPath, script } = splitKey(key)
       const row = { key, workspaceId, projectPath, script, count: counts.get(key) ?? 0, pinned: pinned.has(key) }
       const node = nodes.get(projectPath)
-      const command = node?.commandOf(script) ?? null
-      if (node && command !== null) {
+      const run = own.find((one) => one.key === key)
+      // A command typed to run once is only known by its run.
+      const found = run?.line && !savedId(script) ? null : node?.scriptOf(script)
+      if (node && found) {
         const { name, packageManager, gradle, place } = node
-        return { ...row, projectName: name, packageManager, place, command, ...(gradle ? { gradle } : {}) }
+        return { ...row, projectName: name, packageManager, place, ...found, ...(gradle ? { gradle } : {}) }
       }
       // A run stays listed when its script is gone from the files.
-      const run = own.find((one) => one.key === key)
       if (!run) return null
       const gradle = run.gradle && { buildId: run.gradle.buildId, taskPrefix: run.gradle.taskPrefix }
-      return { ...row, projectName: run.projectName, packageManager: run.tool, place: gradle?.taskPrefix ? '' : run.projectName, command: run.command, ...(gradle ? { gradle } : {}) }
+      const place = run.line ? (run.title ? shortLine(run.line) : '') : gradle?.taskPrefix ? '' : run.projectName
+      return { ...row, projectName: run.projectName, packageManager: run.tool, place, command: run.command, ...(run.title ? { title: run.title } : {}), ...(gradle ? { gradle } : {}) }
     }
     const rows = (keys: Iterable<string>): SectionRow[] => [...keys].map(rowOf).filter((row): row is SectionRow => row !== null)
     const ordered = [

@@ -1,4 +1,5 @@
 // Shared data shapes: the worker produces them, the panel renders them. All plain JSON.
+import type { Completion } from './complete'
 
 export type PackageManager = 'npm' | 'yarn' | 'pnpm' | 'bun'
 
@@ -11,6 +12,9 @@ export type ShellSyntax = 'posix' | 'powershell'
 /** Where the Gradle launcher comes from: the build's wrapper (gradlew), or a local installation. */
 export type GradleDistribution = 'wrapper' | 'local'
 
+/** A Gradle command the person named: tasks and options, in steps separated by "&&" (core/command-line.ts). */
+export type SavedCommand = { id: string; name: string; line: string }
+
 export type ScriptInfo = {
   name: string
   /** What the row shows: the script's command, or the Gradle command line. */
@@ -21,8 +25,8 @@ export type ScriptInfo = {
   description?: string
   /** For a build-wide Gradle row: how many modules have this task. */
   modules?: number
-  /** Typed by the person with Run…, remembered for this project. */
-  custom?: boolean
+  /** The command this row runs; its `name` is then only an id (savedScript). */
+  saved?: SavedCommand
 }
 
 /** Where and how a Gradle row runs: from the build root, with tasks prefixed for its module. */
@@ -92,6 +96,12 @@ export type RunEntry = ScriptRef & {
   tool: Tool
   /** Gradle runs: what a restart needs to build the command again with the settings of that moment. */
   gradle?: GradleTarget & { wrapperDir: string | null }
+  /** The name of a saved command. */
+  title?: string
+  /** What a saved command, or one typed to run once, runs: `script` and the module say it for all others. */
+  line?: string
+  /** How many steps of `line` are done. */
+  step?: number
   /** The command, without the part that saves its exit code. */
   command: string
   startedAt: number
@@ -106,14 +116,24 @@ export type LastRun = RunEntry & { seen?: boolean }
 /** How often a script was run in all the worktrees of its project: `key` is a shared key (core/worktrees.ts). */
 export type UsageEntry = { key: string; count: number; lastRunAt: number }
 
-/** One row of a section: what running the script takes, and what the row shows. */
-export type SectionRow = RunInput & { key: string; command: string; place: string; count: number; pinned: boolean }
+/** One row of a section: what running the script takes, and what the row shows; `title` is a saved command's name. */
+export type SectionRow = Omit<RunInput, 'sure'> & { key: string; title?: string; command: string; place: string; count: number; pinned: boolean }
 
 /** The scripts of one worktree in the Frequent and Running tabs. */
 export type WorktreeSection = { name: string; path: string; hint: string; current: boolean; rows: SectionRow[] }
 
 /** `pins` holds script keys: a pin counts for every worktree of its project. */
 export type RunnerState = { runs: RunEntry[]; pins: string[]; sections: WorktreeSection[] }
+
+/** The state after a run was asked for. `ask`: nothing was started, the person must confirm first. */
+export type RunAnswer = RunnerState & { ask?: boolean }
+
+/** What the command editor shows while the person types. */
+export type CommandHelp = Completion & {
+  notes: string[]
+  /** Where the tasks come from: Gradle's list of this build, its list in another worktree, or the build files. */
+  source: 'gradle' | 'other' | 'files'
+}
 
 export type RunInput = {
   workspaceId: string
@@ -123,6 +143,6 @@ export type RunInput = {
   script: string
   /** Set for Gradle nodes only. */
   gradle?: GradleTarget
-  /** A command line typed with Run…: remembered for this node. */
-  custom?: boolean
+  /** The person confirmed a run the setting "Ask before running" asks about. */
+  sure?: boolean
 }
