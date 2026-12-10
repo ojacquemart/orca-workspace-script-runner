@@ -141,7 +141,6 @@ const activate = (orca: OrcaWorkerApi): void => {
     return gradle ? { ...target, gradle: { ...gradle, wrapperDir: scanner.build(gradle.buildId).wrapperDir } } : target
   }
 
-
   orca.panels.handle('scripts.scan', async (view): Promise<ScanResult> => {
     const { projects, ...scan } = scanner.lastScan(view?.sameScanOf) ?? (await scanner.scan())
     // Pinned and used scripts always go, so the Frequent tab can show them.
