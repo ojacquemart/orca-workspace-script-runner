@@ -184,6 +184,15 @@ test('a command of several steps shows where it is; one typed to run once cannot
   assert.ok(!renderBody(state({ tab: 'running', runner: listed(once, row(once.key, { packageManager: 'gradle' })) })).includes('data-action="pin"'))
 })
 
+test('Frequent: a saved command can be changed from the worktree you are in, while it does not run', () => {
+  const key = 'gradle:/repo/shop::@reset0001'
+  const one = row(key, { title: SAVED.name, packageManager: 'gradle' })
+  const sections = [{ ...runner.sections[0], rows: [one, row('/repo/web::dev')] }, { ...runner.sections[1], rows: [one] }]
+  const edits = (runs: RunnerState['runs']) => renderBody(state({ tab: 'frequent', runner: { runs, pins: [], sections } })).split('data-action="command-edit" data-id="reset0001"').length - 1
+  assert.equal(edits([]), 1)
+  assert.equal(edits([{ ...runner.runs[0], key }]), 0)
+})
+
 test('the editor has its place under the build or module it was opened from', () => {
   const at = (editorAt: string | null) => renderBody(state({ scan: SAVED_SCAN, runner: NOTHING, editorAt })).indexOf('<div data-editor>')
   assert.equal(at(null), -1)

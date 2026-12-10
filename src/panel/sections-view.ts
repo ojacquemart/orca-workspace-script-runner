@@ -34,6 +34,9 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, asking, n
       askButton('reload', 'restart', running ? `Restart ${where}` : `Run ${where} again`, data, asking === row.key) +
       (running ? iconButton('stop', 'stop', `Stop ${where}`, data) : '')
     : askButton('play', 'run-row', `Run ${where}`, data, asking === row.key)
+  // The editor opens on the focused worktree's build; a saved command is the same one in every worktree.
+  const id = section.current && !running ? savedId(row.script) : null
+  const edit = id ? iconButton('edit', 'command-edit', `Edit ${name}`, `data-id="${esc(id)}"`, 'is-quiet') : ''
   // A command typed to run once is not kept: there is nothing to pin.
   const pin = run?.line && !savedId(row.script) ? '' : iconButton('star', 'pin', row.pinned ? `Unpin ${name}` : `Pin ${name}`, `${data} data-pinned="${row.pinned}"`, row.pinned ? 'is-pinned' : 'is-quiet')
   const progress = run && outcome !== 'success' ? progressOf(run) : null
@@ -44,7 +47,7 @@ const sectionRow = (row: SectionRow, section: WorktreeSection, { runs, asking, n
       <span class="c-row_name">${esc(name)}</span>
       <span class="c-row_desc">${esc(progress ?? row.place)}</span>
       ${metaOf(row, run, now)}
-      <span class="c-row_actions">${controls}${pin}</span>
+      <span class="c-row_actions">${controls}${edit}${pin}</span>
     </div>`
 }
 

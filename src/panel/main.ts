@@ -63,6 +63,8 @@ const openEditor = (el: HTMLElement): void => {
   const { project: node = '', build: buildId = '', module = null, id } = el.dataset
   const owner = id && store.get().scan?.projects.find((project) => project.scripts.some((script) => script.saved?.id === id))
   const saved = owner && owner.scripts.find((script) => script.saved?.id === id)?.saved
+  // The editor has its place in the All tab.
+  if (saved && store.get().tab !== 'all') show('all')
   if (owner && owner.gradle && saved) void editor.open({ node: owner.path, buildId: owner.gradle.buildId, module: null, ...saved })
   else if (!id) void editor.open({ node, buildId, module, name: '', line: '' })
   editorBox.start()

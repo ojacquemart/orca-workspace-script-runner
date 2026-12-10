@@ -123,9 +123,9 @@ Command  :master:initDB && :master:deployApplicationToTomcat
 - **`>_` on a module** opens the same editor with that module's tasks first: there, `clean` means `:app:clean`.
 - **Steps.** Each side of `&&` is a Gradle run of its own, started only once the one before succeeded. Tasks of a single
   run have no certain order: with `org.gradle.parallel`, Gradle may deploy before it starts to reset the database.
-  Options such as `-x test` belong to their step.
+  Options such as `-x test` belong to their step. The editor says so when tasks have no `&&` between them.
 - **Save** lists the command under *My commands* on top of its build and pins it, so it shows in the Frequent tab of every
-  worktree of the project. Unpinning only takes it out of that tab.
+  worktree of the project. Unpinning only takes it out of that tab. ✎ changes it, from either tab.
 - **Run once** runs the line without keeping or counting it.
 
 A command runs in one terminal. Its row and the status bar say which step is on (`1/2 initDB`), and one notification

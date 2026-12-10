@@ -69,6 +69,16 @@ test('a line is saved with full paths, as Gradle writes them', () => {
   assert.equal(completeLine(index, ':new:task --tests "a b"', null), ':new:task --tests "a b"')
 })
 
+test('notes: several tasks in one step have no certain order', () => {
+  const unordered = ['Tasks without && between them may run at the same time, in any order.']
+  assert.deepEqual(notesOn(index, ':master:initDB :master:deployApplicationToTomcat', null, true), unordered)
+  assert.deepEqual(notesOn(index, ':master:build && :master:initDB -x test :master:deployApplicationToTomcat', null, true), unordered)
+  assert.deepEqual(notesOn(index, ':master:initDB && :master:deployApplicationToTomcat -x test', null, true), [])
+  assert.deepEqual(notesOn(index, ':master:clean :master:build', null, false), [], 'Gradle cleans first')
+  const line = ':master:initDB mas depl'
+  assert.deepEqual(notesOn(index, line, null, true, complete(index, line, line.length, null)), [], 'the second one is still being typed')
+})
+
 test('notes: tasks Gradle did not list, and names that run in several modules', () => {
   assert.deepEqual(notesOn(index, ':master:initDb && :master:deploi', null, true), ['Gradle did not list :master:deploi.'])
   assert.deepEqual(notesOn(index, 'build', null, true), ['build runs in all 3 modules that have it.'])
