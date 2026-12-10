@@ -1,37 +1,40 @@
-// Knowing when a run ends. Orca has no "command finished" event for plugins, so the command typed into
-// the terminal ends with a marker line carrying the exit code, and the worker looks for it in the
-// terminal's last lines.
+// Knowing when a run ends, and how. Orca has no "command finished" event for plugins, so the line typed
+// into the terminal saves the command's exit code to a small file, which the worker looks for
+// (services/exit-files.ts). Nothing is read from the terminal.
+import { powershellQuote, shellQuote } from './package-manager'
 import type { RunEntry, ShellSyntax } from './types'
 
-export const MARKER = '[script-runner] exit'
+/** The exit code of a run the person interrupted (Ctrl+C), as shells report it. */
+export const STOPPED_EXIT_CODE = 130
 
-/** What the setting "Notify when a script finishes" allows. */
-export type NotifyWhen = 'always' | 'failures' | 'never'
-
-export const isNotifyWhen = (value: unknown): value is NotifyWhen => value === 'always' || value === 'failures' || value === 'never'
+/** What Windows programs end with on Ctrl+C (STATUS_CONTROL_C_EXIT), signed and unsigned. */
+const WINDOWS_CTRL_C = [-1073741510, 3221225786]
 
 /**
- * The command followed by the marker. POSIX: `$?` is the status of the whole `cd … && …` chain.
- * PowerShell: `$LASTEXITCODE` is the status of the last program (null, so 0, when none ran).
- * The marker as typed shows `$?` / `$(...)`, never digits, so the echoed command line never matches.
+ * The command, wrapped so that its exit code lands in `exitFile` however it ends.
+ * POSIX: a subshell whose EXIT trap writes `$?`. Without the second trap, Ctrl+C would save the status
+ * of the last command that completed, often 0: a stopped build would look like a successful one.
+ * PowerShell: `finally` also runs on Ctrl+C, and the code stays 130 unless the command got to its end.
  */
-export const withExitMarker = (command: string, shell: ShellSyntax): string =>
+export const withExitFile = (command: string, exitFile: string, shell: ShellSyntax): string =>
   shell === 'powershell'
-    ? `${command}; Write-Host "${MARKER} $([int]$LASTEXITCODE)"`
-    : `${command}; echo "${MARKER} $?"`
+    ? `& { $code = ${STOPPED_EXIT_CODE}; try { $global:LASTEXITCODE = 0; ${command}; $code = $LASTEXITCODE } catch { $code = 1; throw } ` +
+      `finally { [IO.File]::WriteAllText(${powershellQuote(exitFile)}, "$code") } }`
+    : `( trap ${shellQuote(`echo $? >| ${shellQuote(exitFile)}`)} EXIT; trap 'exit ${STOPPED_EXIT_CODE}' INT TERM HUP; ${command} )`
 
-const MARKER_LINE = /\[script-runner\] exit (\d+)\s*$/
+/** The exit code an exit file holds, or null when it is not (completely) written yet. */
+export const parseExitCode = (text: string): number | null => (/^\s*-?\d{1,10}\s*$/.test(text) ? Number(text) : null)
 
-/** The exit code in the terminal's last lines, or null while the command still runs. */
-export const findExitCode = (lines: readonly string[]): number | null => {
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const match = MARKER_LINE.exec(lines[i])
-    if (match) return Number(match[1])
-  }
-  return null
-}
+export type Outcome = 'success' | 'failure' | 'stopped'
 
 export const isFinished = (run: RunEntry): boolean => run.finishedAt !== undefined
+
+/** How a run ended, or null while it runs. */
+export const outcomeOf = (run: RunEntry): Outcome | null => {
+  if (!isFinished(run)) return null
+  if (run.exitCode === 0) return 'success'
+  return run.exitCode === STOPPED_EXIT_CODE || WINDOWS_CTRL_C.includes(run.exitCode ?? 1) ? 'stopped' : 'failure'
+}
 
 /** 850 ms -> "1s", 133000 -> "2m 13s", 3720000 -> "1h 2m". */
 export const formatDuration = (ms: number): string => {
@@ -42,13 +45,23 @@ export const formatDuration = (ms: number): string => {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-/** The desktop notification for a finished run, or null when the setting says not to notify. */
+/** How long a finished run took. */
+export const durationOf = (run: RunEntry): string => formatDuration((run.finishedAt ?? run.startedAt) - run.startedAt)
+
+/** What the setting "Notify when a script finishes" allows. */
+export type NotifyWhen = 'always' | 'failures' | 'never'
+
+export const isNotifyWhen = (value: unknown): value is NotifyWhen => value === 'always' || value === 'failures' || value === 'never'
+
+/**
+ * The desktop notification for a finished run, or null when there is none: the setting says so, or the
+ * person stopped it. Orca puts the plugin's id before the title, so the title is kept short.
+ */
 export const finishNotice = (run: RunEntry, when: NotifyWhen): { title: string; body: string } | null => {
-  if (!isFinished(run) || when === 'never') return null
-  const ok = run.exitCode === 0
-  if (when === 'failures' && ok) return null
-  const took = formatDuration((run.finishedAt ?? run.startedAt) - run.startedAt)
-  return ok
-    ? { title: `✅ ${run.script} finished`, body: `${run.projectName} · ${took}` }
-    : { title: `❌ ${run.script} failed`, body: `${run.projectName} · exit code ${run.exitCode} · ${took}` }
+  const outcome = outcomeOf(run)
+  if (outcome === null || outcome === 'stopped' || when === 'never') return null
+  if (outcome === 'success') {
+    return when === 'failures' ? null : { title: `✅ ${run.script}`, body: `Finished in ${durationOf(run)} · ${run.projectName}` }
+  }
+  return { title: `❌ ${run.script}`, body: `Failed (exit code ${run.exitCode}) after ${durationOf(run)} · ${run.projectName}` }
 }

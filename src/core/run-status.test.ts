@@ -1,21 +1,30 @@
 import { assert, test } from 'orca/testing'
-import { findExitCode, finishNotice, formatDuration, withExitMarker } from './run-status'
+import { finishNotice, formatDuration, outcomeOf, parseExitCode, withExitFile } from './run-status'
 import type { RunEntry } from './types'
 
-test('adds the end marker in the shell syntax', () => {
-  assert.equal(withExitMarker('cd /r && ./gradlew build', 'posix'), 'cd /r && ./gradlew build; echo "[script-runner] exit $?"')
+test('wraps the command so its exit code is saved, in the shell syntax', () => {
   assert.equal(
-    withExitMarker("Set-Location -LiteralPath '/r'; .\gradlew.bat build", 'powershell'),
-    `Set-Location -LiteralPath '/r'; .\gradlew.bat build; Write-Host "[script-runner] exit $([int]$LASTEXITCODE)"`
+    withExitFile('cd /r && ./gradlew build', '/cache/runs/a1', 'posix'),
+    `( trap 'echo $? >| /cache/runs/a1' EXIT; trap 'exit 130' INT TERM HUP; cd /r && ./gradlew build )`
+  )
+  assert.equal(
+    withExitFile('.\\gradlew.bat build', 'C:/cache/runs/a1', 'powershell'),
+    `& { $code = 130; try { $global:LASTEXITCODE = 0; .\\gradlew.bat build; $code = $LASTEXITCODE } catch { $code = 1; throw } ` +
+      `finally { [IO.File]::WriteAllText('C:/cache/runs/a1', "$code") } }`
   )
 })
 
-test('finds the exit code, never in the echoed command line', () => {
-  const typed = '$ cd /r && ./gradlew build; echo "[script-runner] exit $?"'
-  assert.equal(findExitCode([typed, '> Task :compileJava', 'BUILD SUCCESSFUL in 12s']), null)
-  assert.equal(findExitCode([typed, 'BUILD SUCCESSFUL in 12s', '[script-runner] exit 0', '$ ']), 0)
-  assert.equal(findExitCode([typed, 'BUILD FAILED in 3s', '[script-runner] exit 1  ', 'PS C:\r> ']), 1)
-  assert.equal(findExitCode([]), null)
+test('quotes an exit file path with spaces and quotes', () => {
+  // The trap's argument reads: echo $? >| '/home/o'\''brien x/a1'
+  assert.ok(withExitFile('true', "/home/o'brien x/a1", 'posix').startsWith(String.raw`( trap 'echo $? >| '\''/home/o'\''\'\'''\''brien x/a1'\''' EXIT;`))
+  assert.ok(withExitFile('true', "C:/o'brien/a1", 'powershell').includes(`WriteAllText('C:/o''brien/a1'`))
+})
+
+test('reads exit codes, and nothing from a file still being written', () => {
+  assert.equal(parseExitCode('0\n'), 0)
+  assert.equal(parseExitCode('-1073741510'), -1073741510)
+  assert.equal(parseExitCode(''), null)
+  assert.equal(parseExitCode('1 2'), null)
 })
 
 test('formats durations', () => {
@@ -24,15 +33,20 @@ test('formats durations', () => {
   assert.equal(formatDuration(3_720_000), '1h 2m')
 })
 
-const run = (exitCode: number): RunEntry => ({
-  key: 'k', projectPath: 'p', projectName: ':master', script: 'deployApplicationToTomcat',
-  terminalId: 't', workspaceId: 'w', command: 'x', startedAt: 0, finishedAt: 133_000, exitCode
+const run = (exitCode?: number): RunEntry => ({
+  id: 'a1', key: 'k', projectPath: 'p', projectName: ':master', script: 'deployApplicationToTomcat', tool: 'gradle',
+  terminalId: 't', workspaceId: 'w', command: 'x', startedAt: 0, ...(exitCode === undefined ? {} : { finishedAt: 133_000, exitCode })
 })
 
-test('notifies per setting', () => {
-  assert.deepEqual(finishNotice(run(0), 'always'), { title: '✅ deployApplicationToTomcat finished', body: ':master · 2m 13s' })
-  assert.deepEqual(finishNotice(run(1), 'failures'), { title: '❌ deployApplicationToTomcat failed', body: ':master · exit code 1 · 2m 13s' })
+test('tells success, failure and stopped apart', () => {
+  assert.deepEqual([run(), run(0), run(1), run(130), run(-1073741510)].map(outcomeOf), [null, 'success', 'failure', 'stopped', 'stopped'])
+})
+
+test('notifies per setting, never for a stopped run', () => {
+  assert.deepEqual(finishNotice(run(0), 'always'), { title: '✅ deployApplicationToTomcat', body: 'Finished in 2m 13s · :master' })
+  assert.deepEqual(finishNotice(run(1), 'failures'), { title: '❌ deployApplicationToTomcat', body: 'Failed (exit code 1) after 2m 13s · :master' })
   assert.equal(finishNotice(run(0), 'failures'), null)
   assert.equal(finishNotice(run(1), 'never'), null)
-  assert.equal(finishNotice({ ...run(0), finishedAt: undefined }, 'always'), null)
+  assert.equal(finishNotice(run(130), 'always'), null)
+  assert.equal(finishNotice(run(), 'always'), null)
 })

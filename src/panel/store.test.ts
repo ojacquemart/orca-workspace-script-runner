@@ -12,7 +12,7 @@ const SCAN: ScanResult = {
 const EMPTY: RunnerState = { runs: [], usage: [], pins: [] }
 const RUNNING: RunnerState = {
   ...EMPTY,
-  runs: [{ key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
+  runs: [{ id: 'run00001', tool: 'pnpm', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
 }
 
 /** A fake worker bridge that records requests. */

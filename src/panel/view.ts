@@ -1,6 +1,6 @@
 // Pure render functions: state in, HTML string out. Every value from package.json and Gradle is escaped.
 import { filterProjects } from '../core/filter'
-import { formatDuration } from '../core/run-status'
+import { durationOf, outcomeOf } from '../core/run-status'
 import { rankFrequent, scriptKey } from '../core/runner-state'
 import type { GradleBuildInfo, RunEntry, ScriptInfo, ScriptProject } from '../core/types'
 import { ICONS, PACKAGE_MANAGER_ICONS, type IconName } from './icons'
@@ -31,18 +31,18 @@ const tooltip = (project: ScriptProject, script: ScriptInfo): string => {
 
 type RowOptions = { project: ScriptProject; script: ScriptInfo; run?: RunEntry; pinned: boolean; meta?: string }
 
-/** How a finished run ended, for the row: "✓ 2m 13s" or "✗ exit 1 · 2m 13s". */
-const outcome = (run: RunEntry): string => {
-  const took = formatDuration((run.finishedAt ?? run.startedAt) - run.startedAt)
-  return run.exitCode === 0 ? `✓ ${took}` : `✗ exit ${run.exitCode} · ${took}`
+/** How a finished run ended, for the row: "✓ 2m 13s", "✗ exit 1 · 2m 13s" or "stopped · 12s". */
+const endText = (run: RunEntry): string => {
+  const outcome = outcomeOf(run)
+  return `${outcome === 'success' ? '✓' : outcome === 'stopped' ? 'stopped ·' : `✗ exit ${run.exitCode} ·`} ${durationOf(run)}`
 }
 
 const scriptRow = ({ project, script, run, pinned, meta }: RowOptions): string => {
   const key = scriptKey(project.path, script.name)
   const data = `data-key="${esc(key)}" data-project="${esc(project.path)}" data-script="${esc(script.name)}"`
   const label = `${script.name} (${project.name})`
-  const finished = run?.finishedAt !== undefined
-  const failed = finished && run?.exitCode !== 0
+  const outcome = run ? outcomeOf(run) : null
+  const finished = outcome !== null
   const runControls = run
     ? iconButton('terminal', 'focus', `Focus terminal: ${label}`, data) +
       iconButton('reload', 'restart', finished ? `Run ${label} again` : `Restart ${label}`, data) +
@@ -50,9 +50,9 @@ const scriptRow = ({ project, script, run, pinned, meta }: RowOptions): string =
     : iconButton('play', 'run', `Run ${label}`, data)
   const pinButton = iconButton('star', 'pin', pinned ? `Unpin ${label}` : `Pin ${label}`, `${data} data-pinned="${pinned}"`, pinned ? 'is-pinned' : '')
   const forget = script.custom && !run ? iconButton('close', 'custom-remove', `Forget ${label}`, data) : ''
-  const state = !run ? '' : !finished ? ' is-running' : failed ? ' is-running is-failed' : ' is-running is-done'
-  const icon = !run ? ICONS.play : !finished ? ICONS.pause : failed ? ICONS.cross : ICONS.check
-  const shownMeta = [meta, run && finished ? outcome(run) : ''].filter(Boolean).join(' · ')
+  const state = !run ? '' : ` is-running${outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''}`
+  const icon = !run ? ICONS.play : outcome ? ICONS[({ success: 'check', failure: 'cross', stopped: 'stop' } as const)[outcome]] : ICONS.pause
+  const shownMeta = [meta, run && finished ? endText(run) : ''].filter(Boolean).join(' · ')
   return `
     <div class="c-row${state}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
       title="${esc(tooltip(project, script))}">
@@ -234,7 +234,7 @@ const runningView = (runs: readonly RunEntry[], state: PanelState): string => {
   if (runs.length === 0) return empty('No scripts running', 'Scripts you start from this panel show up here.')
   const projectOf = (run: RunEntry): ScriptProject =>
     state.scan?.projects.find((p) => p.path === run.projectPath) ?? {
-      name: run.projectName, path: run.projectPath, relPath: '', packageManager: 'npm', scripts: []
+      name: run.projectName, path: run.projectPath, relPath: '', packageManager: run.tool, scripts: []
     }
   const pins = new Set(state.runner.pins)
   return `<div class="c-flat">${runs

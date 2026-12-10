@@ -86,12 +86,17 @@ export type ScanResult = {
 export type ScriptRef = { key: string; projectPath: string; projectName: string; script: string }
 
 export type RunEntry = ScriptRef & {
+  /** Names the file the run's exit code is written to (services/exit-files.ts). */
+  id: string
   terminalId: string
   workspaceId: string
-  /** The command typed into the terminal, end marker included (see core/run-status.ts). */
+  tool: Tool
+  /** Gradle runs: what a restart needs to build the command again with the settings of that moment. */
+  gradle?: GradleTarget & { wrapperDir: string | null }
+  /** The command, without the part that saves its exit code. */
   command: string
   startedAt: number
-  /** Set once the end marker shows up in the terminal. */
+  /** When the exit code was written; unset while it runs. */
   finishedAt?: number
   exitCode?: number
 }

@@ -70,8 +70,7 @@ export const isShellSyntax = (value: unknown): value is ShellSyntax => value ===
 
 /** Enters a folder, then runs `run`, in the syntax of the terminal's shell. */
 const inFolder = (path: string, run: string, shell: ShellSyntax): string =>
-  shell === 'powershell' ? `Set-Location -LiteralPath ${powershellQuote(path)}; ${run}` : `cd ${shellQuote(path)} && ${run}`
-
+  shell === 'powershell' ? `Set-Location -LiteralPath ${powershellQuote(path)} -ErrorAction Stop; ${run}` : `cd ${shellQuote(path)} && ${run}`
 
 /** The line typed into the new terminal: enter the project folder, then run the script. */
 export const buildTerminalCommand = (projectPath: string, manager: PackageManager, script: string, shell: ShellSyntax = 'posix'): string =>

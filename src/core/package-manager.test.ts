@@ -23,23 +23,23 @@ test('reads the packageManager field', () => {
 
 test('builds PowerShell commands', () => {
   assert.equal(powershellQuote("C:/it's"), "'C:/it''s'")
-  assert.equal(buildTerminalCommand('C:/a b', 'npm', 'dev', 'powershell'), "Set-Location -LiteralPath 'C:/a b'; npm run dev")
+  assert.equal(buildTerminalCommand('C:/a b', 'npm', 'dev', 'powershell'), "Set-Location -LiteralPath 'C:/a b' -ErrorAction Stop; npm run dev")
 })
 
 test('Gradle commands: the wrapper by default, from the build folder', () => {
   const own = gradleProgram('C:/repo/PrimeBuild', 'wrapper', '', false)
   assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, ':app:clean :app:build'), 'cd C:/repo/PrimeBuild && ./gradlew :app:clean :app:build')
-  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, ':app:test', 'powershell'), "Set-Location -LiteralPath 'C:/repo/PrimeBuild'; .\\gradlew.bat :app:test")
+  assert.equal(buildGradleCommand('C:/repo/PrimeBuild', own, ':app:test', 'powershell'), "Set-Location -LiteralPath 'C:/repo/PrimeBuild' -ErrorAction Stop; .\\gradlew.bat :app:test")
   const parent = gradleProgram('C:/repo', 'wrapper', '', false)
   assert.equal(buildGradleCommand('C:/repo/sub', parent, 'build', 'posix', '--offline'), 'cd C:/repo/sub && C:/repo/gradlew build --offline')
-  assert.equal(buildGradleCommand('C:/repo/sub', parent, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo/sub'; & 'C:/repo/gradlew.bat' build")
+  assert.equal(buildGradleCommand('C:/repo/sub', parent, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo/sub' -ErrorAction Stop; & 'C:/repo/gradlew.bat' build")
 })
 
 test('Gradle commands: the local installation when chosen or when there is no wrapper', () => {
   assert.deepEqual(gradleProgram(null, 'wrapper', '', false), { kind: 'local', path: '', home: false })
   const home = gradleProgram('C:/repo', 'local', 'C:\\tools\\gradle-8.14\\', true)
   assert.equal(buildGradleCommand('C:/repo', home, 'build'), 'cd C:/repo && C:/tools/gradle-8.14/bin/gradle build')
-  assert.equal(buildGradleCommand('C:/repo', home, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo'; & 'C:/tools/gradle-8.14/bin/gradle.bat' build")
+  assert.equal(buildGradleCommand('C:/repo', home, 'build', 'powershell'), "Set-Location -LiteralPath 'C:/repo' -ErrorAction Stop; & 'C:/tools/gradle-8.14/bin/gradle.bat' build")
   assert.equal(buildGradleCommand('/r', gradleProgram(null, 'local', '', false), 'test'), 'cd /r && gradle test')
 })
 

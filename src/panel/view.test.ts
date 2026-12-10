@@ -14,7 +14,7 @@ const SCAN: ScanResult = {
   ]
 }
 const runner: RunnerState = {
-  runs: [{ key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }],
+  runs: [{ id: 'run00001', tool: 'pnpm', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }],
   usage: [],
   pins: ['/repo::lint']
 }
@@ -52,6 +52,13 @@ test('Frequent shows pinned scripts and Running shows runs; tabs count runs', ()
   assert.match(renderBody(state({ tab: 'frequent' })), /data-script="lint"/)
   assert.match(renderBody(state({ tab: 'running' })), /data-script="dev"/)
   assert.match(renderTabs(state()), /c-tabs_count">1</)
+})
+
+test('finished runs say how they ended', () => {
+  const ended = (exitCode: number) => renderBody(state({ tab: 'running', runner: { ...runner, runs: [{ ...runner.runs[0], finishedAt: 12_001, exitCode }] } }))
+  assert.match(ended(0), /is-running is-done[\s\S]*✓ 12s/)
+  assert.match(ended(2), /is-running is-failed[\s\S]*✗ exit 2 · 12s/)
+  assert.match(ended(130), /is-running is-stopped[\s\S]*stopped · 12s/)
 })
 
 test('shows the worker notice and errors', () => {
