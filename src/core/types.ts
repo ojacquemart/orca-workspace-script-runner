@@ -77,7 +77,6 @@ export type ScanResult = {
   builds: GradleBuildInfo[]
   /** Why there is nothing to show (no workspace, remote host...), or null. */
   notice: string | null
-  frequentLimit: number
   /** Some Gradle module tasks were left out to keep the answer small (a very broad search). */
   truncated?: boolean
 }
@@ -101,9 +100,20 @@ export type RunEntry = ScriptRef & {
   exitCode?: number
 }
 
-export type UsageEntry = ScriptRef & { count: number; lastRunAt: number }
+/** The newest finished run; `seen` once the person clicked the status bar item that shows it. */
+export type LastRun = RunEntry & { seen?: boolean }
 
-export type RunnerState = { runs: RunEntry[]; usage: UsageEntry[]; pins: string[] }
+/** How often a script was run in all the worktrees of its project: `key` is a shared key (core/worktrees.ts). */
+export type UsageEntry = { key: string; count: number; lastRunAt: number }
+
+/** One row of a section: what running the script takes, and what the row shows. */
+export type SectionRow = RunInput & { key: string; command: string; place: string; count: number; pinned: boolean }
+
+/** The scripts of one worktree in the Frequent and Running tabs. */
+export type WorktreeSection = { name: string; path: string; hint: string; current: boolean; rows: SectionRow[] }
+
+/** `pins` holds script keys: a pin counts for every worktree of its project. */
+export type RunnerState = { runs: RunEntry[]; pins: string[]; sections: WorktreeSection[] }
 
 export type RunInput = {
   workspaceId: string

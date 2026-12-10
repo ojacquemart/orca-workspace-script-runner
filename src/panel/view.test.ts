@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import type { RunnerState, ScanResult } from '../core/types'
+import type { RunnerState, ScanResult, SectionRow } from '../core/types'
 import type { PanelState } from './store'
 import { filterProjects, renderBody, renderTabs } from './view'
 
@@ -7,16 +7,22 @@ const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
   builds: [],
-  frequentLimit: 5,
   projects: [
     { name: 'repo', path: '/repo', relPath: '.', packageManager: 'pnpm', scripts: [{ name: 'lint', command: 'eslint .' }] },
     { name: 'web', path: '/repo/web', relPath: 'web', packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }, { name: '<b>', command: 'echo "x"' }] }
   ]
 }
+const row = (key: string, patch: Partial<SectionRow> = {}): SectionRow => {
+  const [projectPath, script] = key.split('::')
+  return { key, projectPath, script, workspaceId: 'ws-1', projectName: 'web', packageManager: 'pnpm', command: 'vite', place: 'web', count: 0, pinned: false, ...patch }
+}
 const runner: RunnerState = {
   runs: [{ id: 'run00001', tool: 'pnpm', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }],
-  usage: [],
-  pins: ['/repo::lint']
+  pins: ['/repo::lint'],
+  sections: [
+    { name: 'fix/login', path: '/repo', hint: 'you are here', current: true, rows: [row('/repo/web::dev', { count: 7 }), row('/repo::lint', { pinned: true, place: '', command: 'eslint .' })] },
+    { name: 'master', path: '/master', hint: '', current: false, rows: [row('/master/web::dev', { workspaceId: 'ws-2', count: 7 })] }
+  ]
 }
 const state = (patch: Partial<PanelState> = {}): PanelState => ({
   scan: SCAN, runner, error: null, loading: false, query: '', tab: 'all', collapsed: [], customFor: null, ...patch
@@ -48,17 +54,47 @@ test('search matches script, command and project', () => {
   assert.deepEqual(filterProjects(SCAN.projects, 'nope'), [])
 })
 
-test('Frequent shows pinned scripts and Running shows runs; tabs count runs', () => {
-  assert.match(renderBody(state({ tab: 'frequent' })), /data-script="lint"/)
-  assert.match(renderBody(state({ tab: 'running' })), /data-script="dev"/)
+test('Frequent lists scripts by worktree; its rows run by their button only, which names the worktree', () => {
+  const html = renderBody(state({ tab: 'frequent' }))
+  assert.match(html, /fix\/login<[\s\S]*you are here<[\s\S]*>master</)
+  assert.match(html, /data-action="stop" data-key="\/repo\/web::dev" title="Stop dev in fix\/login"/)
+  assert.match(html, /data-action="run-row" data-key="\/master\/web::dev" title="Run dev in master"/)
+  assert.match(html, /title="Unpin lint"/)
+  assert.match(html, />×7</)
+  assert.ok(!/class="c-row[ "][^>]*data-action/.test(html))
+})
+
+test('Frequent: search, and what it says when empty', () => {
+  const search = (query: string) => renderBody(state({ tab: 'frequent', query }))
+  assert.ok(search('ESLINT').includes('lint') && !search('eslint').includes('>master<'))
+  assert.ok(search('master').includes('data-key="/master/web::dev"') && !search('master').includes('/repo/web::dev'))
+  assert.match(search('nope'), /No matching scripts/)
+  const bare = { ...runner, runs: [], sections: [{ ...runner.sections[0], rows: [] }] }
+  assert.match(renderBody(state({ tab: 'frequent', runner: bare })), /Nothing here yet/)
+  const elsewhere = { ...bare, sections: [...bare.sections, runner.sections[1]] }
+  assert.match(renderBody(state({ tab: 'frequent', runner: elsewhere })), /shows up here[\s\S]*>master</)
+})
+
+test('Running lists only runs, under their worktree; tabs count what runs', () => {
+  const html = renderBody(state({ tab: 'running' }))
+  assert.match(html, /data-since="1"/)
+  assert.ok(html.includes('fix/login') && !html.includes('>master<') && !html.includes('lint'))
   assert.match(renderTabs(state()), /c-tabs_count">1</)
+  assert.match(renderBody(state({ tab: 'running', runner: { ...runner, runs: [] } })), /No scripts running/)
+})
+
+test('without a workspace to scan, what runs elsewhere still shows', () => {
+  const scan = { ...SCAN, workspace: null, notice: 'Open a workspace to see its scripts.' }
+  assert.match(renderBody(state({ scan, tab: 'running' })), /Open a workspace[\s\S]*Stop dev/)
+  assert.ok(!renderBody(state({ scan })).includes('Stop dev'))
 })
 
 test('finished runs say how they ended', () => {
-  const ended = (exitCode: number) => renderBody(state({ tab: 'running', runner: { ...runner, runs: [{ ...runner.runs[0], finishedAt: 12_001, exitCode }] } }))
-  assert.match(ended(0), /is-running is-done[\s\S]*✓ 12s/)
-  assert.match(ended(2), /is-running is-failed[\s\S]*✗ exit 2 · 12s/)
-  assert.match(ended(130), /is-running is-stopped[\s\S]*stopped · 12s/)
+  const ended = (exitCode: number, tab: PanelState['tab'] = 'running') => renderBody(state({ tab, runner: { ...runner, runs: [{ ...runner.runs[0], finishedAt: 12_001, exitCode }] } }))
+  assert.match(ended(0, 'all'), /is-running is-done[\s\S]*✓ 12s/)
+  assert.match(ended(0), /is-done[\s\S]*✓ 12s/)
+  assert.match(ended(2), /is-failed[\s\S]*✗ exit 2 · 12s/)
+  assert.match(ended(130), /is-stopped[\s\S]*stopped · 12s/)
   // Nothing left to stop: only running scripts have the button.
   for (const exitCode of [0, 2, 130]) assert.ok(!ended(exitCode).includes('data-action="stop"'))
   assert.match(renderBody(state({ tab: 'running' })), /data-action="stop"/)
@@ -87,7 +123,7 @@ const GRADLE_SCAN: ScanResult = {
 }
 
 test('Gradle builds: build-wide tasks shown, modules collapsed until opened or searched', () => {
-  const html = renderBody(state({ scan: GRADLE_SCAN, runner: { runs: [], usage: [], pins: [] } }))
+  const html = renderBody(state({ scan: GRADLE_SCAN, runner: { runs: [], pins: [], sections: [] } }))
   assert.match(html, /data-script="deployToTomcat"/)
   assert.match(html, /deploy · 2 modules/)
   assert.ok(!html.includes('data-script="test"'))

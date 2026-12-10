@@ -6,10 +6,9 @@ const SCAN: ScanResult = {
   workspace: { id: 'ws-1', name: 'repo', path: '/repo' },
   notice: null,
   builds: [],
-  frequentLimit: 5,
   projects: [{ name: 'web', path: '/repo/web', relPath: 'web', packageManager: 'pnpm', scripts: [{ name: 'dev', command: 'vite' }] }]
 }
-const EMPTY: RunnerState = { runs: [], usage: [], pins: [] }
+const EMPTY: RunnerState = { runs: [], pins: [], sections: [] }
 const RUNNING: RunnerState = {
   ...EMPTY,
   runs: [{ id: 'run00001', tool: 'pnpm', key: '/repo/web::dev', projectPath: '/repo/web', projectName: 'web', script: 'dev', terminalId: 't1', workspaceId: 'ws-1', command: 'x', startedAt: 1 }]
@@ -45,6 +44,28 @@ test('row click runs an idle script and focuses a running one', async () => {
   assert.deepEqual(calls.at(-1), ['script.run', { workspaceId: 'ws-1', projectPath: '/repo/web', projectName: 'web', packageManager: 'pnpm', script: 'dev' }])
   await store.activate('/repo/web::dev', '/repo/web', 'dev')
   assert.deepEqual(calls.at(-1), ['script.focus', { key: '/repo/web::dev' }])
+})
+
+test('a section row runs in the worktree it is listed under', async () => {
+  const row = { key: 'gradle:/fix|:app::deploy', workspaceId: 'ws-2', projectPath: 'gradle:/fix|:app', projectName: ':app', packageManager: 'gradle' as const, gradle: { buildId: '/fix', taskPrefix: ':app:' }, script: 'deploy' }
+  const shown = { ...row, command: 'gradlew :app:deploy', place: '', count: 2, pinned: true }
+  const listed: RunnerState = { ...EMPTY, sections: [{ name: 'fix', path: '/fix', hint: '', current: false, rows: [shown] }] }
+  const { calls, request } = fakeBridge({ 'scripts.scan': SCAN, 'runner.state': listed, 'script.run': listed })
+  const store = createStore(request, () => {})
+  await store.refresh()
+  await store.runRow(row.key)
+  const { key: _key, ...input } = row
+  assert.deepEqual(calls.at(-1), ['script.run', input])
+  const before = calls.length
+  await store.runRow('gone')
+  assert.equal(calls.length, before)
+})
+
+test('showing a tab clears the search', () => {
+  const store = createStore(fakeBridge({}).request, () => {})
+  store.setQuery('depl')
+  store.show('frequent')
+  assert.deepEqual([store.get().tab, store.get().query], ['frequent', ''])
 })
 
 test('a failed request shows its message', async () => {

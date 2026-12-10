@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
@@ -36,12 +36,18 @@
         "whenHidden": "keep"
       }
     ],
+    "commands": [
+      {
+        "id": "show-frequent",
+        "title": "Show frequent scripts"
+      }
+    ],
     "statusBarItems": [
       {
         "id": "runs",
-        "text": "Scripts",
         "icon": "play",
-        "tooltip": "Workspace Script Runner"
+        "tooltip": "Frequent scripts",
+        "command": "show-frequent"
       }
     ],
     "settings": [
@@ -131,6 +137,23 @@
         "enumLabels": [
           "Always",
           "Only failures",
+          "Never"
+        ]
+      },
+      {
+        "key": "showInStatusBar",
+        "title": "General: Show in status bar",
+        "description": "The status bar item says which scripts run; a click on it opens the Frequent tab.",
+        "type": "string",
+        "default": "always",
+        "enum": [
+          "always",
+          "running",
+          "never"
+        ],
+        "enumLabels": [
+          "Always",
+          "Only while a script runs",
           "Never"
         ]
       },

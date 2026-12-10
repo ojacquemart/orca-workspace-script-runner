@@ -25,7 +25,7 @@ const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.me
 export const createStore = (request: Request, onChange: (state: PanelState) => void) => {
   let state: PanelState = {
     scan: null,
-    runner: { runs: [], usage: [], pins: [] },
+    runner: { runs: [], pins: [], sections: [] },
     error: null,
     loading: true,
     query: '',
@@ -114,17 +114,26 @@ export const createStore = (request: Request, onChange: (state: PanelState) => v
     refresh,
     refilter,
     run,
-    /** Row click: focus the terminal of a running script, run an idle or finished one. */
+    /** Runs a row of the Frequent or Running tab, in the worktree it is listed under. */
+    runRow: async (key: string): Promise<void> => {
+      const row = state.runner.sections.flatMap((section) => section.rows).find((one) => one.key === key)
+      if (!row) return
+      const { workspaceId, projectPath, projectName, packageManager, script, gradle } = row
+      await mutate(() => request('script.run', { workspaceId, projectPath, projectName, packageManager, script, ...(gradle ? { gradle } : {}) }))
+    },
+    /** Row click in the All tab: focus the terminal of a running script, run an idle or finished one. */
     activate: (key: string, projectPath: string, script: string) =>
       runningKey(key) ? mutate(() => request('script.focus', { key })) : run(projectPath, script),
     stop: (key: string) => mutate(() => request('script.stop', { key })),
     restart: (key: string) => mutate(() => request('script.restart', { key })),
     focus: (key: string) => mutate(() => request('script.focus', { key })),
     pin: (key: string, pinned: boolean) => mutate(() => request('script.pin', { key, pinned })),
-    clearUsage: (key?: string) => mutate(() => request('usage.clear', key ? { key } : {})),
+    clearUsage: () => mutate(() => request('usage.clear')),
     setRunner: (runner: RunnerState) => patch({ runner }),
     setQuery: (query: string) => patch({ query }),
     setTab: (tab: ViewTab) => patch({ tab }),
+    /** Shows a whole tab, whatever was searched before. */
+    show: (tab: ViewTab) => patch({ tab, query: '' }),
     viewRequest,
     /** Flips a group; opening a Gradle module fetches its tasks. */
     toggleProject: async (path: string): Promise<void> => {

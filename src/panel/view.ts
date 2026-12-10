@@ -1,19 +1,15 @@
-// Pure render functions: state in, HTML string out. Every value from package.json and Gradle is escaped.
+// Pure render functions: state in, HTML string out. The All tab is here, the two others in sections-view.ts.
 import { filterProjects } from '../core/filter'
-import { durationOf, outcomeOf } from '../core/run-status'
-import { rankFrequent, scriptKey } from '../core/runner-state'
+import { outcomeOf } from '../core/run-status'
+import { scriptKey } from '../core/runner-state'
 import type { GradleBuildInfo, RunEntry, ScriptInfo, ScriptProject } from '../core/types'
+import { empty, endText, esc, iconButton } from './html'
 import { ICONS, PACKAGE_MANAGER_ICONS, type IconName } from './icons'
+import { frequentView, runningView } from './sections-view'
 import type { PanelState, ViewTab } from './store'
 
 /** A build with more modules than this starts collapsed. */
 const OPEN_BUILD_MAX_MODULES = 10
-
-const esc = (value: string): string =>
-  value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch)
-
-const iconButton = (icon: IconName, action: string, label: string, data: string, extra = ''): string =>
-  `<button class="c-row_btn ${extra}" data-action="${action}" ${data} title="${esc(label)}" aria-label="${esc(label)}">${ICONS[icon]}</button>`
 
 /** The grey text of a row: the command for package.json scripts, the task group for Gradle tasks. */
 const describe = (project: ScriptProject, script: ScriptInfo): string => {
@@ -29,15 +25,9 @@ const tooltip = (project: ScriptProject, script: ScriptInfo): string => {
   return lines.filter(Boolean).join('\n')
 }
 
-type RowOptions = { project: ScriptProject; script: ScriptInfo; run?: RunEntry; pinned: boolean; meta?: string }
+type RowOptions = { project: ScriptProject; script: ScriptInfo; run?: RunEntry; pinned: boolean }
 
-/** How a finished run ended, for the row: "✓ 2m 13s", "✗ exit 1 · 2m 13s" or "stopped · 12s". */
-const endText = (run: RunEntry): string => {
-  const outcome = outcomeOf(run)
-  return `${outcome === 'success' ? '✓' : outcome === 'stopped' ? 'stopped ·' : `✗ exit ${run.exitCode} ·`} ${durationOf(run)}`
-}
-
-const scriptRow = ({ project, script, run, pinned, meta }: RowOptions): string => {
+const scriptRow = ({ project, script, run, pinned }: RowOptions): string => {
   const key = scriptKey(project.path, script.name)
   const data = `data-key="${esc(key)}" data-project="${esc(project.path)}" data-script="${esc(script.name)}"`
   const label = `${script.name} (${project.name})`
@@ -52,20 +42,16 @@ const scriptRow = ({ project, script, run, pinned, meta }: RowOptions): string =
   const forget = script.custom && !run ? iconButton('close', 'custom-remove', `Forget ${label}`, data) : ''
   const state = !run ? '' : ` is-running${outcome ? { success: ' is-done', failure: ' is-failed', stopped: ' is-stopped' }[outcome] : ''}`
   const icon = !run ? ICONS.play : outcome ? ICONS[({ success: 'check', failure: 'cross', stopped: 'stop' } as const)[outcome]] : ICONS.pause
-  const shownMeta = [meta, run && finished ? endText(run) : ''].filter(Boolean).join(' · ')
   return `
     <div class="c-row${state}${pinned ? ' is-pinned' : ''}" role="button" tabindex="0" data-action="activate" ${data}
       title="${esc(tooltip(project, script))}">
       <span class="c-row_icon">${icon}</span>
       <span class="c-row_name">${esc(script.name)}</span>
       <span class="c-row_desc">${esc(describe(project, script))}</span>
-      ${shownMeta ? `<span class="c-row_meta">${esc(shownMeta)}</span>` : ''}
+      ${run && finished ? `<span class="c-row_meta">${esc(endText(run))}</span>` : ''}
       <span class="c-row_actions">${runControls}${forget}${pinButton}</span>
     </div>`
 }
-
-const empty = (title: string, hint: string): string =>
-  `<div class="c-empty"><div class="c-empty_title">${esc(title)}</div><div class="c-empty_hint">${esc(hint)}</div></div>`
 
 export { filterProjects }
 
@@ -204,51 +190,6 @@ const allView = (state: PanelState, marks: Marks): string => {
     .join('')
 }
 
-/** Where a script lives, for the flat Frequent and Running lists. */
-const placeOf = (state: PanelState, project: ScriptProject): string => {
-  if (!project.gradle) return project.name
-  const build = state.scan?.builds.find((b) => b.id === project.gradle?.buildId)
-  return project.gradle.taskPrefix ? `${build?.name ?? 'gradle'} ${project.name}` : project.name
-}
-
-const frequentView = (state: PanelState, runs: Map<string, RunEntry>): string => {
-  const scan = state.scan
-  const projects = filterProjects(scan?.projects ?? [], state.query)
-  const rows = rankFrequent(projects, state.runner.usage, state.runner.pins, scan?.frequentLimit ?? 5)
-  if (rows.length === 0) return empty('Nothing here yet', 'Run or pin scripts and they show up here.')
-  const list = rows
-    .map((row) => {
-      const script = row.project.scripts.find((s) => s.name === row.script) ?? { name: row.script, command: row.command }
-      const place = placeOf(state, row.project)
-      return scriptRow({
-        project: row.project,
-        script,
-        run: runs.get(row.key),
-        pinned: row.pinned,
-        meta: row.count > 0 ? `${place} · ×${row.count}` : place
-      })
-    })
-    .join('')
-  return `<div class="c-flat">${list}</div>
-    <div class="c-footer"><button class="c-link_btn" data-action="clear-usage">Reset run counts</button></div>`
-}
-
-const runningView = (runs: readonly RunEntry[], state: PanelState): string => {
-  if (runs.length === 0) return empty('No scripts running', 'Scripts you start from this panel show up here.')
-  const projectOf = (run: RunEntry): ScriptProject =>
-    state.scan?.projects.find((p) => p.path === run.projectPath) ?? {
-      name: run.projectName, path: run.projectPath, relPath: '', packageManager: run.tool, scripts: []
-    }
-  const pins = new Set(state.runner.pins)
-  return `<div class="c-flat">${runs
-    .map((run) => {
-      const project = projectOf(run)
-      const script = project.scripts.find((s) => s.name === run.script) ?? { name: run.script, command: run.command }
-      return scriptRow({ project, script, run, pinned: pins.has(run.key), meta: placeOf(state, project) })
-    })
-    .join('')}</div>`
-}
-
 export const renderTabs = (state: PanelState): string => {
   // The badge counts what still runs; finished runs stay listed until their terminal is closed.
   const count = state.runner.runs.filter((run) => run.finishedAt === undefined).length
@@ -269,10 +210,9 @@ export const renderBody = (state: PanelState): string => {
       ? `<div class="c-notice">${esc(state.scan.notice)}</div>`
       : ''
   if (state.loading) return `<div class="c-empty"><div class="c-empty_hint">Scanning scripts…</div></div>`
-  if (!state.scan || state.scan.notice) return notice
-  const runs = new Map(state.runner.runs.map((r) => [r.key, r]))
-  const pins = new Set(state.runner.pins)
-  const body =
-    state.tab === 'all' ? allView(state, { runs, pins }) : state.tab === 'frequent' ? frequentView(state, runs) : runningView(state.runner.runs, state)
-  return notice + body
+  // Without a workspace to scan, what runs in the others still shows.
+  if (!state.scan || (state.scan.notice && (state.tab === 'all' || state.runner.sections.length === 0))) return notice
+  if (state.tab === 'frequent') return notice + frequentView(state.runner, state.query)
+  if (state.tab === 'running') return notice + runningView(state.runner)
+  return notice + allView(state, { runs: new Map(state.runner.runs.map((run) => [run.key, run])), pins: new Set(state.runner.pins) })
 }

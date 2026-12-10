@@ -1,6 +1,7 @@
 // Minimal typings for the Node built-ins the worker uses (the plugin ships without @types/node).
 declare module 'node:fs' {
   export type Dirent = { name: string; isDirectory(): boolean }
+  export function existsSync(path: string): boolean
   export function readFileSync(path: string, encoding: 'utf8'): string
   export function readdirSync(path: string, options: { withFileTypes: true }): Dirent[]
   export function statSync(path: string): { mtimeMs: number; isDirectory(): boolean }
@@ -35,6 +36,12 @@ declare module 'node:child_process' {
     options: { cwd?: string; shell?: boolean; windowsHide?: boolean; env?: Record<string, string | undefined> }
   ): ChildProcess
   export function spawn(command: string, args: string[], options?: { windowsHide?: boolean }): ChildProcess
+  export function execFile(
+    file: string,
+    args: string[],
+    options: { timeout?: number; windowsHide?: boolean; maxBuffer?: number },
+    done: (error: Error | null, stdout: unknown) => void
+  ): ChildProcess
 }
 
-declare const process: { platform: string; env: Record<string, string | undefined> }
+declare const process: { platform: string; execPath: string; env: Record<string, string | undefined> }

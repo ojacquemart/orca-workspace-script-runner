@@ -3,7 +3,7 @@
 // (services/exit-files.ts). Nothing is read from the terminal.
 import { gradleArgs } from './gradle'
 import { powershellQuote, shellQuote } from './package-manager'
-import type { RunEntry, ShellSyntax } from './types'
+import type { GradleTarget, RunEntry, ShellSyntax } from './types'
 
 /** The exit code of a run the person interrupted (Ctrl+C), as shells report it. */
 export const STOPPED_EXIT_CODE = 130
@@ -49,6 +49,9 @@ export const formatDuration = (ms: number): string => {
 /** How long a finished run took. */
 export const durationOf = (run: RunEntry): string => formatDuration((run.finishedAt ?? run.startedAt) - run.startedAt)
 
+/** A run by its name: a module's tasks go by their full Gradle path, which already names the module. */
+export const nameOf = ({ gradle, script }: { gradle?: GradleTarget; script: string }): string => (gradle?.taskPrefix ? gradleArgs(gradle.taskPrefix, script) : script)
+
 /** What the setting "Notify when a script finishes" allows. */
 export type NotifyWhen = 'always' | 'failures' | 'never'
 
@@ -62,10 +65,8 @@ export const finishNotice = (run: RunEntry, when: NotifyWhen): { title: string; 
   const outcome = outcomeOf(run)
   if (outcome === null || outcome === 'stopped' || when === 'never') return null
   if (outcome === 'success' && when === 'failures') return null
-  // A module's tasks go by their full Gradle path, which already names the module.
-  const prefix = run.gradle?.taskPrefix
-  const name = prefix ? gradleArgs(prefix, run.script) : run.script
-  const place = prefix ? '' : ` · ${run.projectName}`
+  const name = nameOf(run)
+  const place = run.gradle?.taskPrefix ? '' : ` · ${run.projectName}`
   return outcome === 'success'
     ? { title: `✅ ${name}`, body: `Finished in ${durationOf(run)}${place}` }
     : { title: `❌ ${name}`, body: `Failed (exit code ${run.exitCode}) after ${durationOf(run)}${place}` }

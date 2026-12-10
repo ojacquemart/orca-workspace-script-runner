@@ -73,6 +73,8 @@ export const createTaskLists = (orca: OrcaWorkerApi, cache: string, changed: (bu
 
   return {
     get,
+    /** The list when it is in memory already: the builds the panel showed. */
+    peek: (buildId: string): TaskList | null => lists.get(buildId) ?? null,
     isListing: (buildId: string): boolean => listing.has(buildId),
     /** Runs `command` in the build's folder in the background; `changed` is called when it is done. */
     request: (build: GradleBuildDef, command: string): void => {

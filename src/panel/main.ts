@@ -1,4 +1,5 @@
 // Wires the store to the page: paints on change, routes clicks by data-action, follows Orca events.
+import { formatDuration } from '../core/run-status'
 import { ICONS } from './icons'
 import { createStore, type PanelState, type ViewTab } from './store'
 import { renderBody, renderTabs } from './view'
@@ -30,6 +31,19 @@ const paint = (state: PanelState): void => {
     box.value = typed
     if (hadFocus || !typing) box.focus()
   }
+  keepTime()
+}
+
+/** Counts the seconds of what runs, in place; stops by itself once nothing on screen does. */
+let clock: ReturnType<typeof setInterval> | undefined
+const keepTime = (): void => {
+  const running = list.querySelectorAll<HTMLElement>('[data-since]')
+  running.forEach((el) => (el.textContent = formatDuration(Date.now() - Number(el.dataset.since))))
+  if (running.length > 0) clock ??= setInterval(keepTime, 1000)
+  else {
+    clearInterval(clock)
+    clock = undefined
+  }
 }
 
 const store = createStore(orca.plugin.request.bind(orca.plugin), paint)
@@ -42,6 +56,7 @@ const actions: Record<string, (el: HTMLElement) => unknown> = {
   tab: (el) => store.setTab(el.dataset.tab as ViewTab),
   toggle: (el) => store.toggleProject(el.dataset.project ?? ''),
   activate: (el) => store.activate(el.dataset.key ?? '', el.dataset.project ?? '', el.dataset.script ?? ''),
+  'run-row': (el) => store.runRow(el.dataset.key ?? ''),
   run: (el) => store.run(el.dataset.project ?? '', el.dataset.script ?? ''),
   stop: (el) => store.stop(el.dataset.key ?? ''),
   restart: (el) => store.restart(el.dataset.key ?? ''),
@@ -98,6 +113,16 @@ const refreshSoon = (delay = 150): void => {
 }
 
 orca.plugin.on('runner.changed', (runner) => store.setRunner(runner))
+// A click on the status bar item: it reaches a loaded panel as an event, and one it opens through its question.
+const show = (tab: ViewTab): void => {
+  search.value = ''
+  store.show(tab)
+}
+orca.plugin.on('panel.show', ({ tab }) => show(tab))
+void orca.plugin.request('panel.tab').then(
+  ({ tab }) => tab && show(tab),
+  () => undefined
+)
 // Gradle finished (or failed) listing a build's tasks: show them.
 orca.plugin.on('gradle.changed', () => refreshSoon())
 // Fires once on subscribe with the current context, then on each focus or terminal change. Agents rename

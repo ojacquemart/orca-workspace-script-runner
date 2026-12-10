@@ -1,7 +1,6 @@
 // Search and trimming shared by the worker and the panel.
 // Orca refuses panel <-> worker answers over 1 MiB, and a big Gradle build has thousands of tasks:
 // the worker only sends the Gradle module tasks the panel can show (see trimForPanel).
-import { scriptKey } from './runner-state'
 import type { ScriptProject } from './types'
 
 /** Most Gradle module task rows one scan answer carries: well under the 1 MiB limit. */
@@ -36,26 +35,17 @@ export type ViewRequest = {
 
 /**
  * What one scan answer carries. package.json projects and build-wide Gradle nodes go whole. Gradle
- * modules carry `taskCount` and only: every task when open, the matching ones while searching, else
- * the pinned and used ones (for the Frequent tab). Past MAX_MODULE_ROWS rows, the rest is left out
- * and `truncated` is set.
+ * modules carry `taskCount` and only: every task when open, the matching ones while searching, else none.
+ * Past MAX_MODULE_ROWS rows, the rest is left out and `truncated` is set.
  */
-export const trimForPanel = (
-  projects: readonly ScriptProject[],
-  view: ViewRequest,
-  wanted: ReadonlySet<string>
-): { projects: ScriptProject[]; truncated: boolean } => {
+export const trimForPanel = (projects: readonly ScriptProject[], view: ViewRequest): { projects: ScriptProject[]; truncated: boolean } => {
   const open = new Set(view.open ?? [])
   const query = (view.query ?? '').trim()
   let budget = MAX_MODULE_ROWS
   let truncated = false
   const trimmed = projects.map((project): ScriptProject => {
     if (!isModule(project)) return project
-    let scripts = open.has(project.path)
-      ? project.scripts
-      : query
-        ? (filterProjects([project], query)[0]?.scripts ?? [])
-        : project.scripts.filter((script) => wanted.has(scriptKey(project.path, script.name)))
+    let scripts = open.has(project.path) ? project.scripts : query ? (filterProjects([project], query)[0]?.scripts ?? []) : []
     if (scripts.length > budget) {
       scripts = scripts.slice(0, budget)
       truncated = true

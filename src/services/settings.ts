@@ -2,6 +2,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { isPackageManager, isShellSyntax } from '../core/package-manager'
 import { isNotifyWhen } from '../core/run-status'
+import { isShowWhen } from '../core/status-item'
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback
@@ -15,6 +16,7 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     fallback: isPackageManager(fallback) ? fallback : 'npm',
     shell: isShellSyntax(settings.shellSyntax) ? settings.shellSyntax : 'posix',
     notify: isNotifyWhen(settings.notifyOnFinish) ? settings.notifyOnFinish : 'always',
+    statusBar: isShowWhen(settings.showInStatusBar) ? settings.showInStatusBar : 'always',
     gradle: settings.scanGradle !== false,
     distribution: settings.gradleDistribution === 'local' ? 'local' : 'wrapper',
     localGradle: text(settings.gradleLocalPath),

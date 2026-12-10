@@ -1,4 +1,4 @@
-// The plugin's worker: answers the panel, scans the focused workspace and starts scripts in terminals.
+// The plugin's worker: answers the panel, scans the worktrees and starts scripts in terminals.
 // What must survive a restart (runs, usage counts, pins, typed Gradle commands) lives in orca.storage.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { trimForPanel } from './core/filter'
@@ -6,22 +6,28 @@ import { gradleArgs } from './core/gradle'
 import { isWindows } from './core/gradle-runner'
 import { argQuote, buildGradleCommand, buildTerminalCommand, gradleTasksCommand } from './core/package-manager'
 import { finishNotice, isFinished, withExitFile } from './core/run-status'
-import { recordUsage, scriptKey, togglePin } from './core/runner-state'
+import { scriptKey } from './core/runner-state'
+import { buildSections } from './core/sections'
 import { statusItem } from './core/status-item'
-import type { RunEntry, RunInput, RunnerState, ScanResult, UsageEntry } from './core/types'
+import type { LastRun, RunEntry, RunInput, RunnerState, ScanResult } from './core/types'
+import { expandKey, type Worktree } from './core/worktrees'
 import { cacheDir } from './services/cache-dir'
 import { createCell } from './services/cell'
 import { createExitFiles, isRunId } from './services/exit-files'
+import { createFavorites } from './services/favorites'
 import { createTaskLists } from './services/gradle-tasks'
+import { createPanelOpener } from './services/orca-cli'
 import { createRuns } from './services/runs'
 import { createScanner, programFor, type CustomCommands } from './services/scan'
 import { readSettings, type Settings } from './services/settings'
-import { closeQuietly, focusQuietly, resolveWorkspace } from './services/workspace'
+import { closeQuietly, createWorkspaces, focusQuietly } from './services/workspace'
 
 /** Runs that ended longer ago than this were missed while Orca was closed: they get no notification. */
 const FRESH_MS = 30_000
 
-const asList = <T>(raw: unknown): T[] => (Array.isArray(raw) ? raw : [])
+/** A panel that loads this soon after a click on the status bar was opened by it. */
+const CLICK_MS = 20_000
+
 const asRecord = (raw: unknown): CustomCommands => (raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as CustomCommands) : {})
 
 /** What to start: a run without what only starting it gives. */
@@ -29,15 +35,15 @@ type RunTarget = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 
 
 let close: (() => Promise<unknown>) | undefined
 
-const activate = (orca: OrcaWorkerApi): void => {
-  const usage = createCell<UsageEntry[]>(orca, 'usage', asList)
-  const pins = createCell<string[]>(orca, 'pins', asList)
+/** `openPanel` shows the plugin's panel in Orca's sidebar. */
+export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorkerApi): void => {
+  const workspaces = createWorkspaces(orca)
+  const favorites = createFavorites(orca, workspaces.all)
   const custom = createCell<CustomCommands>(orca, 'customCommands', asRecord)
-  /** The newest finished run: the status bar shows it until the next one starts. */
-  const last = createCell<RunEntry | null>(orca, 'lastRun', (raw) => (isRunId((raw as RunEntry | null)?.id) ? (raw as RunEntry) : null))
+  const last = createCell<LastRun | null>(orca, 'lastRun', (raw) => (isRunId((raw as LastRun | null)?.id) ? (raw as LastRun) : null))
   const exits = createExitFiles(cacheDir())
   const lists = createTaskLists(orca, cacheDir(), (buildId) => orca.panels.post('gradle.changed', { buildId }))
-  const scanner = createScanner(orca, lists, custom.get)
+  const scanner = createScanner(orca, workspaces, lists, custom.get)
 
   const notify = async (ended: RunEntry[]): Promise<void> => {
     const { notify: when } = await readSettings(orca)
@@ -62,25 +68,41 @@ const activate = (orca: OrcaWorkerApi): void => {
     },
     changed: () => void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
   })
-  close = async () => Promise.all([runs.close(), usage.flush(), pins.flush(), custom.flush(), last.flush()])
+  close = async () => Promise.all([runs.close(), favorites.flush(), custom.flush(), last.flush()])
 
-  const readState = async (): Promise<RunnerState> => ({ runs: await runs.list(), usage: await usage.get(), pins: await pins.get() })
+  const readState = async (): Promise<RunnerState> => {
+    // The panel asks for a scan and the state together: the sections use what that scan finds.
+    await scanner.settled()
+    const settings = await readSettings(orca)
+    // Without Orca's list, the runs still show.
+    const { all, current } = await workspaces.place().catch(() => ({ all: [] as Worktree[], current: null }))
+    const { pins, usage } = await favorites.read()
+    const list = await runs.list()
+    const sections = buildSections({
+      worktrees: all, current, runs: list, pins, usage, limit: settings.frequentLimit, nodesOf: ({ path }) => scanner.nodesOf(path, settings)
+    })
+    return { runs: list, pins: pins.flatMap((key) => expandKey(key, all)), sections }
+  }
 
   let shown = ''
   const showStatus = async (): Promise<void> => {
-    const item = statusItem(await runs.list(), await last.get())
+    const { statusBar } = await readSettings(orca)
+    const item = statusItem(await runs.list(), await last.get(), statusBar)
     const key = JSON.stringify(item)
     if (key === shown) return
     shown = key
     await orca.host.call('statusBar.update', { id: 'runs', ...item })
   }
 
-  /** Answers with the state, and tells every open panel and the status bar. */
-  const publish = async (): Promise<RunnerState> => {
+  const updateStatus = (): void =>
     void showStatus().catch((error) => {
       shown = ''
       orca.log(`status bar failed: ${String(error)}`)
     })
+
+  /** Answers with the state, and tells every open panel and the status bar. */
+  const publish = async (): Promise<RunnerState> => {
+    updateStatus()
     const state = await readState()
     orca.panels.post('runner.changed', state)
     return state
@@ -93,6 +115,10 @@ const activate = (orca: OrcaWorkerApi): void => {
     .then(publish)
     .catch((error) => orca.log(`reading the runs failed: ${String(error)}`))
   runs.watch()
+  orca.settings.onDidChange(() => {
+    scanner.forget()
+    void publish().catch((error) => orca.log(`applying the settings failed: ${String(error)}`))
+  })
   void dropStoredTaskLists(orca).catch((error) => orca.log(`cleaning the storage failed: ${String(error)}`))
 
   /** The command line of a run, with the settings of now: a restart follows a changed setting. */
@@ -104,7 +130,7 @@ const activate = (orca: OrcaWorkerApi): void => {
     return buildTerminalCommand(projectPath, tool, script, settings.shell)
   }
 
-  /** Opens a terminal running the script, follows the run and counts it. */
+  /** Opens a terminal running the script, follows the run and counts it. Orca only goes there when it is in the focused worktree. */
   const start = async (target: RunTarget): Promise<void> => {
     const settings = await readSettings(orca)
     const command = commandFor(target, settings)
@@ -116,9 +142,8 @@ const activate = (orca: OrcaWorkerApi): void => {
     })
     const now = Date.now()
     await runs.add({ ...target, id, terminalId, command, startedAt: now })
-    const { key, projectPath, projectName, script } = target
-    await usage.update((entries) => recordUsage(entries, { key, projectPath, projectName, script }, now))
-    await focusQuietly(orca, terminalId)
+    await favorites.count(target.key, now)
+    if (await workspaces.isHere(target).catch(() => true)) await focusQuietly(orca, terminalId)
   }
 
   /** Scripts being started or restarted: opening a terminal takes up to a second, and a double click must not open two. */
@@ -141,11 +166,29 @@ const activate = (orca: OrcaWorkerApi): void => {
     return gradle ? { ...target, gradle: { ...gradle, wrapperDir: scanner.build(gradle.buildId).wrapperDir } } : target
   }
 
+  // A click on the status bar item, or "Show frequent scripts" in Orca's command palette.
+  let clickedAt = 0
+  orca.commands.register('show-frequent', async () => {
+    clickedAt = Date.now()
+    orca.panels.post('panel.show', { tab: 'frequent' })
+    void last
+      .update((run) => (run && !run.seen ? { ...run, seen: true } : run))
+      .catch((error) => orca.log(`saving the last run failed: ${String(error)}`))
+      .finally(updateStatus)
+    try {
+      await openPanel()
+    } catch (error) {
+      // Orca only says that the command failed.
+      orca.log(String(error))
+      throw error
+    }
+  })
+
+  orca.panels.handle('panel.tab', async () => ({ tab: Date.now() - clickedAt < CLICK_MS ? ('frequent' as const) : null }))
+
   orca.panels.handle('scripts.scan', async (view): Promise<ScanResult> => {
     const { projects, ...scan } = scanner.lastScan(view?.sameScanOf) ?? (await scanner.scan())
-    // Pinned and used scripts always go, so the Frequent tab can show them.
-    const wanted = new Set([...(await pins.get()), ...(await usage.get()).map((entry) => entry.key)])
-    const trimmed = trimForPanel(projects, view ?? {}, wanted)
+    const trimmed = trimForPanel(projects, view ?? {})
     return { ...scan, projects: trimmed.projects, ...(trimmed.truncated ? { truncated: true } : {}) }
   })
 
@@ -200,12 +243,12 @@ const activate = (orca: OrcaWorkerApi): void => {
   })
 
   orca.panels.handle('script.pin', async ({ key, pinned }) => {
-    await pins.update((list) => togglePin(list, key, pinned))
+    await favorites.pin(key, pinned)
     return publish()
   })
 
-  orca.panels.handle('usage.clear', async ({ key }) => {
-    await usage.update((entries) => (key ? entries.filter((entry) => entry.key !== key) : []))
+  orca.panels.handle('usage.clear', async () => {
+    await favorites.clearCounts()
     return publish()
   })
 
@@ -221,6 +264,8 @@ const activate = (orca: OrcaWorkerApi): void => {
       const left = lines.filter((line) => line !== script)
       return left.length > 0 ? { ...others, [projectPath]: left } : others
     })
+    await favorites.forget(scriptKey(projectPath, script))
+    void publish().catch((error) => orca.log(`telling the panel failed: ${String(error)}`))
     return { removed: true }
   })
 }
@@ -233,4 +278,4 @@ const dropStoredTaskLists = async (orca: OrcaWorkerApi): Promise<void> => {
 /** Orca waits up to 2 seconds for this before it stops the worker. */
 export const deactivate = (): Promise<unknown> | undefined => close?.()
 
-export default activate
+export default activateWith(createPanelOpener())
