@@ -514,18 +514,32 @@ test('build times: off by default, then read from what the logs of Gradle gained
   const off = await mountWorker(plugin, { host: workspaceHost('local', {}, GRADLE_ROOT) })
   assert.equal(await off.request('build.times'), null)
 
-  const worker = await mountWorker(plugin, { host: workspaceHost('local', {}, GRADLE_ROOT, { trackBuildTimes: true }) })
+  const host = workspaceHost('local', {}, GRADLE_ROOT, { trackBuildTimes: true })
+  const worker = await mountWorker(plugin, { host })
   await worker.request('scripts.scan', {})
   const first = await worker.request('build.times')
-  assert.deepEqual([minutes(first!.week), first!.today], [[10, 0], { you: 0, claude: 0 }])
+  assert.deepEqual([minutes(first!.total), first!.today], [[10, 0], { you: 0, claude: 0 }])
   assert.deepEqual(first!.worktrees.map((row) => row.name), ['monorepo'])
   // Its last line is still being written.
   text += ended(past + 7).slice(0, 60)
   writeFileSync(`${folder}/daemon-1.out.log`, text)
-  assert.deepEqual(minutes((await worker.request('build.times'))!.week), [10, 0])
+  assert.deepEqual(minutes((await worker.request('build.times'))!.total), [10, 0])
   text += ended(past + 7).slice(60)
   writeFileSync(`${folder}/daemon-1.out.log`, text)
-  assert.deepEqual(minutes((await worker.request('build.times'))!.week), [10, 3])
+  assert.deepEqual(minutes((await worker.request('build.times'))!.total), [10, 3])
+  // A shorter period leaves them out; a longer one finds them again. Gradle keeps no more than 14 days.
+  const found = []
+  for (const days of [2, 7, 90]) {
+    host.respond('settings.get', { settings: { trackBuildTimes: true, buildTimesDays: days } })
+    const answer = (await worker.request('build.times'))!
+    found.push([answer.days, ...minutes(answer.total)])
+  }
+  assert.deepEqual(found, [[2, 0, 0], [7, 10, 3], [14, 10, 3]])
+  // Of two deleted folders, the one in the temp folder was a copy, not a worktree.
+  const gone = (root: string, ago: number) => started(ago, `${root}/shop`, 'CLAUDECODE') + ended(ago - 1)
+  writeFileSync(`${folder}/daemon-2.out.log`, gone(`${CACHE}/copy`, past) + gone('/no-such-folder/CRED-1', past - 5))
+  assert.deepEqual((await worker.request('build.times'))!.worktrees.map((row) => [row.name, row.gone]), [['monorepo', false], ['CRED-1', true]])
+  rmSync(`${folder}/daemon-2.out.log`, { force: true })
   // Gradle deletes its old logs.
   rmSync(`${folder}/daemon-1.out.log`, { force: true })
   assert.deepEqual((await worker.request('build.times'))!.worktrees, [])

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "workspace-script-runner",
   "name": "Workspace Script Runner",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Find and run package.json scripts and Gradle tasks of the focused workspace: monorepos, multi-module Gradle builds, package manager and Gradle wrapper detection.",
   "cover": {
     "path": "resources/cover.png",
@@ -111,9 +111,18 @@
       {
         "key": "trackBuildTimes",
         "title": "Gradle: Track build times",
-        "description": "Experiment. The Frequent tab says how long the Gradle builds of this project took, today and in the last 7 days, wherever they were started. Read from Gradle's own logs; nothing is saved.",
+        "description": "Experiment. The Frequent tab says how long the Gradle builds of this project took, today and over the last days, wherever they were started. Read from Gradle's own logs; nothing is saved.",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "buildTimesDays",
+        "title": "Gradle: Days of build times",
+        "description": "How many days the build times go back, today included. At most 14: Gradle deletes its logs after that.",
+        "type": "integer",
+        "default": 7,
+        "minimum": 2,
+        "maximum": 14
       },
       {
         "key": "shellSyntax",

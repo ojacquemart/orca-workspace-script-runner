@@ -1,6 +1,7 @@
 // The plugin's settings, checked and with their defaults.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { DEFAULT_ASK } from '../core/ask'
+import { DAYS } from '../core/build-times'
 import { isPackageManager, isShellSyntax } from '../core/package-manager'
 import { isNotifyWhen } from '../core/run-status'
 import { isShowWhen } from '../core/status-item'
@@ -21,6 +22,7 @@ export const readSettings = async (orca: OrcaWorkerApi) => {
     ask: typeof settings.askBeforeRunning === 'string' ? settings.askBeforeRunning : DEFAULT_ASK,
     gradle: settings.scanGradle !== false,
     buildTimes: settings.trackBuildTimes === true,
+    buildTimesDays: clampInt(settings.buildTimesDays, DAYS.min, DAYS.max, DAYS.normal),
     distribution: settings.gradleDistribution === 'local' ? 'local' : 'wrapper',
     localGradle: text(settings.gradleLocalPath),
     extraArgs: text(settings.gradleArgs),

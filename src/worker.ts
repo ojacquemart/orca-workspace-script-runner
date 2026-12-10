@@ -1,8 +1,9 @@
 // The plugin's worker: answers the panel, scans the worktrees and starts scripts in terminals.
 // What must survive a restart (runs, usage counts, pins, saved commands) lives in orca.storage.
+import { tmpdir } from 'node:os'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { asksFirst } from './core/ask'
-import { startOfWeek, sumBuildTimes } from './core/build-times'
+import { startOfDays, sumBuildTimes } from './core/build-times'
 import { savedId, savedScript, shortLine, stepsOf, tasksIn } from './core/command-line'
 import { trimForPanel } from './core/filter'
 import { buildNodeId, gradleArgs } from './core/gradle'
@@ -39,6 +40,10 @@ type RunTarget = Omit<RunEntry, 'id' | 'terminalId' | 'command' | 'startedAt' | 
 
 /** The tasks or the script a run starts, as the setting "Ask before running" names them. */
 const tasksOf = ({ tool, script, line }: RunTarget): string[] => (line ? tasksIn(line) : tool === 'gradle' ? tasksIn(script) : [script])
+
+/** Whether a folder was deleted. A copy of the project in the temp folder, as agents make, was no worktree. */
+const isGone = (dir: string): boolean =>
+  !isDirectory(dir) && !dir.toLowerCase().startsWith(`${tmpdir().replace(/\\/g, '/').toLowerCase()}/`)
 
 let close: (() => Promise<unknown>) | undefined
 
@@ -303,13 +308,14 @@ export const activateWith = (openPanel: () => Promise<void>) => (orca: OrcaWorke
   })
 
   orca.panels.handle('build.times', async () => {
-    if (!(await readSettings(orca)).buildTimes) return null
+    const { buildTimes, buildTimesDays: days } = await readSettings(orca)
+    if (!buildTimes) return null
     await scanner.settled()
     const { all, current } = await workspaces.place()
     if (!current) return null
     const now = Date.now()
-    const builds = await buildLogs.read(startOfWeek(now))
-    return sumBuildTimes({ builds, worktrees: all, current, buildPaths: scanner.buildPaths(current.path), now, isGone: (dir) => !isDirectory(dir), ignoreCase: isWindows() })
+    const builds = await buildLogs.read(startOfDays(now, days))
+    return sumBuildTimes({ builds, worktrees: all, current, buildPaths: scanner.buildPaths(current.path), now, days, isGone, ignoreCase: isWindows() })
   })
 
   orca.panels.handle('command.help', async ({ buildId, module, line, cursor }) => {

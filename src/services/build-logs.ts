@@ -25,6 +25,8 @@ const namesIn = (dir: string): string[] => {
 
 export const createBuildLogs = () => {
   const logs = new Map<string, Log>()
+  /** Builds that ended before this were dropped. */
+  let kept = Infinity
 
   /** Reads what was added to a log. A last line still being written is left for the next time. */
   const follow = async (file: string, size: number, log: Log): Promise<void> => {
@@ -48,6 +50,9 @@ export const createBuildLogs = () => {
   }
 
   const readAll = async (since: number): Promise<Build[]> => {
+    // A longer period than last time: the dropped builds are needed again.
+    if (since < kept) logs.clear()
+    kept = since
     const root = logFolder()
     const seen = new Set<string>()
     for (const version of namesIn(root)) {
@@ -72,9 +77,13 @@ export const createBuildLogs = () => {
     return [...logs.values()].flatMap((log) => log.builds)
   }
 
-  let reading: Promise<Build[]> | undefined
+  let last: Promise<unknown> = Promise.resolve()
   return {
-    /** The builds that ended after `since`. */
-    read: (since: number): Promise<Build[]> => (reading ??= readAll(since).finally(() => (reading = undefined)))
+    /** The builds that ended after `since`. One look at a time, as each goes on where the last one ended. */
+    read: (since: number): Promise<Build[]> => {
+      const next = last.then(() => readAll(since))
+      last = next.catch(() => {})
+      return next
+    }
   }
 }

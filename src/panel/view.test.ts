@@ -67,7 +67,7 @@ test('Frequent lists scripts by worktree; its rows run by their button only, whi
 test('Frequent: how long builds took, with the worktrees on request', () => {
   const minute = 60_000
   const times = {
-    today: { you: 18 * minute, claude: 0 }, week: { you: 78 * minute, claude: 150 * minute },
+    today: { you: 18 * minute, claude: 0 }, days: 7, total: { you: 78 * minute, claude: 150 * minute },
     worktrees: [{ name: '<fix>', gone: false, you: 12 * minute, claude: 25 * minute }, { name: 'CRED-1', gone: true, you: 0, claude: 8 * minute }]
   }
   const html = (patch: Partial<PanelState>) => renderBody(state({ tab: 'frequent', times, ...patch }))
@@ -76,7 +76,8 @@ test('Frequent: how long builds took, with the worktrees on request', () => {
   assert.ok(!html({}).includes('CRED-1'))
   assert.match(html({ timesOpen: true }), />&lt;fix&gt;<[\s\S]*you 12m · Claude 25m<[\s\S]*>CRED-1<[\s\S]*>deleted<[\s\S]*>Claude 8m</)
   for (const without of [{ times: null }, { query: 'dev' }, { tab: 'running' as const }]) assert.ok(!html(without).includes('c-times'))
-  assert.match(html({ times: { ...times, worktrees: [] } }), /Builds: none in 7 days/)
+  assert.match(html({ times: { ...times, days: 14 } }), /In 14 days: [\s\S]*<\/b> in 14 days/)
+  assert.match(html({ times: { ...times, days: 14, worktrees: [] } }), /Builds: none in 14 days/)
 })
 
 test('Frequent: search, and what it says when empty', () => {

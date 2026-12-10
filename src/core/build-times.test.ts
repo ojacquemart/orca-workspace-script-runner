@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { formatSpent, startOfWeek, sumBuildTimes, type BuildTimesInput } from './build-times'
+import { formatSpent, startOfDays, sumBuildTimes, type BuildTimesInput } from './build-times'
 import type { Build } from './build-log'
 import type { Worktree } from './worktrees'
 
@@ -13,9 +13,9 @@ const day = (date: number, hour: number, minute = 0) => new Date(2026, 11, date,
 const build = (dir: string, from: number, minutes: number, claude = false): Build => ({ dir, from, to: from + minutes * MIN, claude })
 
 const times = (builds: Build[], patch: Partial<BuildTimesInput> = {}) => {
-  const { today, week, worktrees } = sumBuildTimes({ builds, worktrees: [master, fix, other], current: fix, buildPaths: ['PrimeBuild', 'package'], now: NOW, isGone: () => false, ignoreCase: true, ...patch })
+  const { today, total, worktrees } = sumBuildTimes({ builds, worktrees: [master, fix, other], current: fix, buildPaths: ['PrimeBuild', 'package'], now: NOW, days: 7, isGone: () => false, ignoreCase: true, ...patch })
   const inMinutes = ({ you, claude }: { you: number; claude: number }) => [you / MIN, claude / MIN]
-  return { today: inMinutes(today), week: inMinutes(week), rows: worktrees.map((row) => [row.name, ...inMinutes(row), ...(row.gone ? ['gone'] : [])]) }
+  return { today: inMinutes(today), total: inMinutes(total), rows: worktrees.map((row) => [row.name, ...inMinutes(row), ...(row.gone ? ['gone'] : [])]) }
 }
 
 test('today and the last 7 days, by worktree of the project, Claude apart', () => {
@@ -27,7 +27,7 @@ test('today and the last 7 days, by worktree of the project, Claude apart', () =
     build('C:/ws/tools', day(10, 9), 60),
     build('C:/ws/elsewhere', day(10, 9), 60)
   ])
-  assert.deepEqual(found, { today: [5, 7], week: [35, 7], rows: [['master', 30, 0], ['fix', 5, 7]] })
+  assert.deepEqual(found, { today: [5, 7], total: [35, 7], rows: [['master', 30, 0], ['fix', 5, 7]] })
 })
 
 test('builds side by side count once in the totals, in full for each worktree', () => {
@@ -38,7 +38,7 @@ test('builds side by side count once in the totals, in full for each worktree', 
     build('C:/ws/Prime/fix/PrimeBuild', day(10, 9, 2), 3),
     build('C:/ws/Prime/fix/PrimeBuild', day(10, 9, 0), 20, true)
   ])
-  assert.deepEqual(found, { today: [15, 20], week: [15, 20], rows: [['fix', 10, 20], ['master', 10, 0]] })
+  assert.deepEqual(found, { today: [15, 20], total: [15, 20], rows: [['fix', 10, 20], ['master', 10, 0]] })
 })
 
 test('a build over midnight counts for its part of the day', () => {
@@ -57,8 +57,10 @@ test('folders are the same whatever their case, on Windows only', () => {
   assert.deepEqual(times(builds, { ignoreCase: false }).rows, [])
 })
 
-test('a week starts at midnight, six days before', () => {
-  assert.equal(startOfWeek(NOW), day(4, 0))
+test('a period starts at midnight, with today as its last day', () => {
+  assert.deepEqual([1, 7, 14].map((days) => startOfDays(NOW, days)), [day(10, 0), day(4, 0), day(-3, 0)])
+  const builds = [build('C:/ws/Prime/fix', day(10, 9), 5), build('C:/ws/Prime/fix', day(3, 12), 60), build('C:/ws/Prime/fix', day(-4, 12), 60)]
+  assert.deepEqual([2, 7, 14].map((days) => times(builds, { days }).total[0]), [5, 5, 65])
 })
 
 test('writes a time in minutes', () => {

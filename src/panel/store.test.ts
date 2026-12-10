@@ -108,7 +108,7 @@ test('a saved command is deleted by the second click; a click elsewhere starts o
 })
 
 test('build times: kept up to date, dropped when the setting goes off, and never an error of the panel', async () => {
-  const times = { today: { you: 1, claude: 0 }, week: { you: 1, claude: 0 }, worktrees: [] }
+  const times = { today: { you: 1, claude: 0 }, days: 7, total: { you: 1, claude: 0 }, worktrees: [] }
   const answers: Record<string, unknown> = { 'build.times': null }
   let paints = 0
   const store = createStore(fakeBridge(answers).request, () => paints++)

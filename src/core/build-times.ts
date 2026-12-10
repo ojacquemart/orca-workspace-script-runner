@@ -5,20 +5,23 @@ import { worktreeOf, type Worktree } from './worktrees'
 /** Milliseconds: builds the person started, and those Claude did. */
 export type Spent = { you: number; claude: number }
 
+/** Gradle deletes its logs after 14 days: a longer period would leave builds out without saying so. */
+export const DAYS = { min: 2, max: 14, normal: 7 }
+
 export type BuildTimes = {
   today: Spent
-  /** Today and the six days before. */
-  week: Spent
-  /** The week by worktree, longest first; `gone`: its folder was deleted. */
+  /** How many days `total` is about, today included. */
+  days: number
+  total: Spent
+  /** The total by worktree, longest first; `gone`: its folder was deleted. */
   worktrees: (Spent & { name: string; gone: boolean })[]
 }
 
-const startOfDay = (now: number, daysBefore = 0): number => {
+/** The midnight a period of `days` starts at, today included. */
+export const startOfDays = (now: number, days: number): number => {
   const day = new Date(now)
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - daysBefore).getTime()
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - (days - 1)).getTime()
 }
-
-export const startOfWeek = (now: number): number => startOfDay(now, 6)
 
 /** The time some build was going on since `since`: builds side by side count once, as the person waited once. */
 const waited = (builds: readonly Build[], since: number): number => {
@@ -44,13 +47,14 @@ export type BuildTimesInput = {
   /** Where the Gradle builds of the project are in a worktree: "PrimeBuild". */
   buildPaths: readonly string[]
   now: number
+  days: number
   /** Whether a folder was deleted. */
   isGone: (dir: string) => boolean
   /** Windows: folders are the same whatever their case. */
   ignoreCase: boolean
 }
 
-export const sumBuildTimes = ({ builds, worktrees, current, buildPaths, now, isGone, ignoreCase }: BuildTimesInput): BuildTimes => {
+export const sumBuildTimes = ({ builds, worktrees, current, buildPaths, now, days, isGone, ignoreCase }: BuildTimesInput): BuildTimes => {
   const fold = (path: string): string => (ignoreCase ? path.toLowerCase() : path)
   const folded = worktrees.map((one) => ({ ...one, path: fold(one.path) }))
   const tails = buildPaths.filter((path) => path !== '.').map((path) => fold(`/${path}`))
@@ -67,11 +71,11 @@ export const sumBuildTimes = ({ builds, worktrees, current, buildPaths, now, isG
     return gone.get(path) ? { path: fold(path), name: path.slice(path.lastIndexOf('/') + 1), gone: true } : null
   }
 
-  const week = startOfWeek(now)
+  const since = startOfDays(now, days)
   const ours: Build[] = []
   const byRoot = new Map<string, { name: string; gone: boolean; builds: Build[] }>()
   for (const build of builds) {
-    const root = build.to > week ? rootOf(build.dir) : null
+    const root = build.to > since ? rootOf(build.dir) : null
     if (!root) continue
     ours.push(build)
     const row = byRoot.get(root.path) ?? { name: root.name, gone: root.gone, builds: [] }
@@ -79,10 +83,11 @@ export const sumBuildTimes = ({ builds, worktrees, current, buildPaths, now, isG
     byRoot.set(root.path, row)
   }
   return {
-    today: spent(ours, startOfDay(now)),
-    week: spent(ours, week),
+    today: spent(ours, startOfDays(now, 1)),
+    days,
+    total: spent(ours, since),
     worktrees: [...byRoot.values()]
-      .map((row) => ({ name: row.name, gone: row.gone, ...spent(row.builds, week) }))
+      .map((row) => ({ name: row.name, gone: row.gone, ...spent(row.builds, since) }))
       .sort((a, b) => b.you + b.claude - (a.you + a.claude))
   }
 }

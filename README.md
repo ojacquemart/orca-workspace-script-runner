@@ -104,7 +104,8 @@ pinned scripts, then the most used ones.
 ### Build times (experiment)
 
 With **Gradle: Track build times** on, the Frequent tab ends with a line such as `Builds: you 18m today · 42m in 7 days`.
-Click it for the times by worktree.
+Click it for the times by worktree. **Gradle: Days of build times** sets how far back it goes: 2 to 14 days, as Gradle
+deletes its logs after 14.
 
 - It counts the Gradle builds of the project you are in, wherever they were started: panel, terminal or IDE. Builds that
   Claude Code ran are shown apart. npm scripts are not counted.
@@ -162,6 +163,7 @@ such as `:prod:deploy` names one task only.
 | Gradle: Local installation | Gradle home folder or `gradle` executable; empty = `gradle` from the PATH | empty |
 | Gradle: Extra arguments | Added to every Gradle run and task listing, e.g. `--offline` | empty |
 | Gradle: Track build times | Show how long this project's Gradle builds took, at the end of the Frequent tab | off |
+| Gradle: Days of build times | How many days they go back, today included (2 to 14) | 7 |
 | Terminal: Shell syntax | `POSIX` (bash, zsh, Git Bash) or `PowerShell`, for the command typed into the terminal | `POSIX` |
 | General: Notify when a script finishes | `Always`, `Only failures` or `Never` | `Always` |
 | General: Ask before running | Tasks and scripts that need a second click, separated by commas; empty = never ask | `initDB*` |
