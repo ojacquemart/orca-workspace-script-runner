@@ -1,39 +1,25 @@
 // The plugin's worker: answers the panel, scans the focused workspace and starts scripts in terminals.
 // What must survive a restart (runs, usage counts, pins, typed Gradle commands) lives in orca.storage.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { joinJson, splitJson } from './core/chunks'
 import { trimForPanel } from './core/filter'
-import { buildInfo, buildNodes, findGradleBuilds, gradleArgs, parseTasksOutput, type GradleBuildDef, type ModuleTasks } from './core/gradle'
-import { fingerprint, isDirectory, isWindows, runGradle } from './core/gradle-runner'
-import { nodeFs } from './core/node-fs'
-import { buildGradleCommand, buildTerminalCommand, gradleLabel, gradleProgram, gradleTasksCommand, type GradleProgram } from './core/package-manager'
+import { gradleArgs } from './core/gradle'
+import { isWindows } from './core/gradle-runner'
+import { argQuote, buildGradleCommand, buildTerminalCommand, gradleTasksCommand } from './core/package-manager'
 import { finishNotice, isFinished, withExitFile } from './core/run-status'
 import { recordUsage, scriptKey, togglePin } from './core/runner-state'
 import { statusItem } from './core/status-item'
-import { scanProjects } from './core/scanner'
-import type { GradleBuildInfo, RunEntry, RunInput, RunnerState, ScanResult, ScriptProject, UsageEntry } from './core/types'
+import type { RunEntry, RunInput, RunnerState, ScanResult, UsageEntry } from './core/types'
 import { cacheDir } from './services/cache-dir'
 import { createCell } from './services/cell'
 import { createExitFiles, isRunId } from './services/exit-files'
+import { createTaskLists } from './services/gradle-tasks'
 import { createRuns } from './services/runs'
+import { createScanner, programFor, type CustomCommands } from './services/scan'
 import { readSettings, type Settings } from './services/settings'
 import { closeQuietly, focusQuietly, resolveWorkspace } from './services/workspace'
 
-const tasksKey = (buildId: string): string => `gradleTasks:${buildId}`
-
 /** Runs that ended longer ago than this were missed while Orca was closed: they get no notification. */
 const FRESH_MS = 30_000
-
-/** Gradle is stopped when listing tasks takes longer than this. */
-const LIST_TIMEOUT_MS = 5 * 60 * 1000
-
-/** What Gradle last listed for a build. `tasks` survives a later failed refresh. */
-type TaskCache = { fingerprint: string; listedAt: number; tasks: ModuleTasks | null; error: string | null }
-
-/** How a TaskCache is saved: `tasks` as JSON pieces under `<key>#0`, `<key>#1`... (storage values max 256 KB). */
-type SavedCache = Omit<TaskCache, 'tasks'> & { chunks: number }
-
-type CustomCommands = Record<string, string[]>
 
 const asList = <T>(raw: unknown): T[] => (Array.isArray(raw) ? raw : [])
 const asRecord = (raw: unknown): CustomCommands => (raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as CustomCommands) : {})
@@ -50,6 +36,8 @@ const activate = (orca: OrcaWorkerApi): void => {
   /** The newest finished run: the status bar shows it until the next one starts. */
   const last = createCell<RunEntry | null>(orca, 'lastRun', (raw) => (isRunId((raw as RunEntry | null)?.id) ? (raw as RunEntry) : null))
   const exits = createExitFiles(cacheDir())
+  const lists = createTaskLists(orca, cacheDir(), (buildId) => orca.panels.post('gradle.changed', { buildId }))
+  const scanner = createScanner(orca, lists, custom.get)
 
   const notify = async (ended: RunEntry[]): Promise<void> => {
     const { notify: when } = await readSettings(orca)
@@ -89,7 +77,10 @@ const activate = (orca: OrcaWorkerApi): void => {
 
   /** Answers with the state, and tells every open panel and the status bar. */
   const publish = async (): Promise<RunnerState> => {
-    void showStatus().catch((error) => orca.log(`status bar failed: ${String(error)}`))
+    void showStatus().catch((error) => {
+      shown = ''
+      orca.log(`status bar failed: ${String(error)}`)
+    })
     const state = await readState()
     orca.panels.post('runner.changed', state)
     return state
@@ -102,19 +93,12 @@ const activate = (orca: OrcaWorkerApi): void => {
     .then(publish)
     .catch((error) => orca.log(`reading the runs failed: ${String(error)}`))
   runs.watch()
-
-  /** Builds of the last scan, by id, so runs and refreshes find their folder and wrapper. */
-  const builds = new Map<string, GradleBuildDef>()
-  /** Builds whose tasks Gradle is listing right now. */
-  const listing = new Map<string, Promise<void>>()
-
-  const programFor = (wrapperDir: string | null, settings: Settings): GradleProgram =>
-    gradleProgram(wrapperDir, settings.distribution, settings.localGradle, settings.localGradle !== '' && isDirectory(settings.localGradle))
+  void dropStoredTaskLists(orca).catch((error) => orca.log(`cleaning the storage failed: ${String(error)}`))
 
   /** The command line of a run, with the settings of now: a restart follows a changed setting. */
   const commandFor = ({ tool, gradle, projectPath, script }: RunTarget, settings: Settings): string => {
     if (gradle) {
-      return buildGradleCommand(gradle.buildId, programFor(gradle.wrapperDir, settings), gradleArgs(gradle.taskPrefix, script), settings.shell, settings.extraArgs)
+      return buildGradleCommand(gradle.buildId, programFor(gradle.wrapperDir, settings), gradleArgs(gradle.taskPrefix, script, argQuote(settings.shell)), settings.shell, settings.extraArgs)
     }
     if (tool === 'gradle') throw new Error(`No Gradle build found for ${script}. Refresh the panel.`)
     return buildTerminalCommand(projectPath, tool, script, settings.shell)
@@ -154,113 +138,16 @@ const activate = (orca: OrcaWorkerApi): void => {
 
   const targetOf = ({ workspaceId, projectPath, projectName, packageManager, gradle }: RunInput, script: string): RunTarget => {
     const target = { key: scriptKey(projectPath, script), workspaceId, projectPath, projectName, script, tool: packageManager }
-    if (!gradle) return target
-    const build = builds.get(gradle.buildId)
-    if (!build) throw new Error('This Gradle build is no longer in the workspace. Refresh the panel.')
-    return { ...target, gradle: { ...gradle, wrapperDir: build.wrapperDir } }
+    return gradle ? { ...target, gradle: { ...gradle, wrapperDir: scanner.build(gradle.buildId).wrapperDir } } : target
   }
 
-
-  /** Task lists by build, read from storage once: a big build's list is close to a megabyte. */
-  const caches = new Map<string, TaskCache | null>()
-
-  const readCache = async (buildId: string): Promise<TaskCache | null> => {
-    if (caches.has(buildId)) return caches.get(buildId) ?? null
-    const key = tasksKey(buildId)
-    const saved = (await orca.storage.get(key)) as SavedCache | null
-    let cache: TaskCache | null = null
-    if (saved && typeof saved === 'object' && typeof saved.chunks === 'number') {
-      const parts = await Promise.all(Array.from({ length: saved.chunks }, (_, i) => orca.storage.get(`${key}#${i}`)))
-      const tasks = saved.chunks > 0 ? joinJson<ModuleTasks>(parts) : null
-      // Pieces missing or broken: treat as never listed, so Gradle is asked again.
-      if (saved.chunks === 0 || tasks) cache = { fingerprint: saved.fingerprint, listedAt: saved.listedAt, error: saved.error, tasks }
-    }
-    caches.set(buildId, cache)
-    return cache
-  }
-
-  /** Remembers the cache in memory first, so a storage failure never makes the plugin list again and again. */
-  const writeCache = async (buildId: string, cache: TaskCache): Promise<void> => {
-    caches.set(buildId, cache)
-    const key = tasksKey(buildId)
-    const previous = (await orca.storage.get(key)) as SavedCache | null
-    const parts = cache.tasks ? splitJson(cache.tasks) : []
-    for (const [i, part] of parts.entries()) await orca.storage.set(`${key}#${i}`, part)
-    const { tasks: _tasks, ...meta } = cache
-    await orca.storage.set(key, { ...meta, chunks: parts.length })
-    for (let i = parts.length; i < (previous?.chunks ?? 0); i++) await orca.storage.delete(`${key}#${i}`)
-  }
-
-  /** Asks Gradle for every task of the build in the background; panels hear `gradle.changed` when done. */
-  const listTasks = (build: GradleBuildDef, settings: Settings): void => {
-    if (listing.has(build.dir)) return
-    const job = (async () => {
-      const stamp = fingerprint(build.watchFiles)
-      const command = gradleTasksCommand(programFor(build.wrapperDir, settings), isWindows(), settings.extraArgs)
-      orca.log(`listing Gradle tasks in ${build.dir}: ${command}`)
-      const result = await runGradle(command, build.dir, LIST_TIMEOUT_MS)
-      const tasks = result.ok ? parseTasksOutput(result.stdout) : null
-      const found = tasks !== null && Object.keys(tasks).length > 0
-      const previous = await readCache(build.dir)
-      const cache: TaskCache = found
-        ? { fingerprint: stamp, listedAt: Date.now(), tasks, error: null }
-        : {
-            fingerprint: previous?.fingerprint ?? stamp,
-            listedAt: previous?.listedAt ?? Date.now(),
-            tasks: previous?.tasks ?? null,
-            error: result.ok ? 'Gradle listed no tasks.' : result.message
-          }
-      await writeCache(build.dir, cache)
-      orca.log(found ? `listed Gradle tasks of ${build.name}` : `listing Gradle tasks of ${build.name} failed: ${cache.error}`)
-    })()
-      .catch((error) => {
-        orca.log(`listing Gradle tasks failed: ${String(error)}`)
-        // Keep what memory has (the listed tasks when only saving failed), so this is not retried on every scan.
-        const kept = caches.get(build.dir)
-        caches.set(build.dir, kept ?? { fingerprint: '', listedAt: Date.now(), tasks: null, error: `Could not list or save the tasks: ${String(error)}` })
-      })
-      .finally(() => {
-        listing.delete(build.dir)
-        orca.panels.post('gradle.changed', { buildId: build.dir })
-      })
-    listing.set(build.dir, job)
-  }
-
-  /** The Gradle nodes and build summaries of the workspace; starts the first listing of new builds. */
-  const scanGradle = async (root: string, settings: Settings): Promise<{ projects: ScriptProject[]; builds: GradleBuildInfo[] }> => {
-    if (!settings.gradle) return { projects: [], builds: [] }
-    const typed = await custom.get()
-    const projects: ScriptProject[] = []
-    const infos: GradleBuildInfo[] = []
-    for (const build of findGradleBuilds(nodeFs, root, settings.depth)) {
-      builds.set(build.dir, build)
-      const cache = await readCache(build.dir)
-      if (!cache && !listing.has(build.dir)) listTasks(build, settings)
-      const loading = listing.has(build.dir)
-      const source = loading ? 'loading' : cache?.error ? 'error' : cache?.tasks ? 'gradle' : 'files'
-      projects.push(...buildNodes(build, cache?.tasks ?? build.fileTasks, gradleLabel(programFor(build.wrapperDir, settings)), typed, Boolean(cache?.tasks)))
-      infos.push(
-        buildInfo(build, {
-          tasks: source,
-          stale: Boolean(cache?.tasks) && cache?.fingerprint !== fingerprint(build.watchFiles),
-          error: cache?.error ?? null,
-          listedAt: cache?.tasks ? cache.listedAt : null
-        })
-      )
-    }
-    return { projects, builds: infos }
-  }
 
   orca.panels.handle('scripts.scan', async (view): Promise<ScanResult> => {
-    const settings = await readSettings(orca)
-    const { workspace, notice } = await resolveWorkspace(orca)
-    if (!workspace || notice) return { workspace, projects: [], builds: [], notice, frequentLimit: settings.frequentLimit }
-    const js = scanProjects(nodeFs, workspace.path, { depth: settings.depth, fallback: settings.fallback })
-    const gradle = await scanGradle(workspace.path, settings)
+    const { projects, ...scan } = await scanner.scan()
     // Pinned and used scripts always go, so the Frequent tab can show them.
     const wanted = new Set([...(await pins.get()), ...(await usage.get()).map((entry) => entry.key)])
-    const { projects, truncated } = trimForPanel([...js, ...gradle.projects], view ?? {}, wanted)
-    return { workspace, projects, builds: gradle.builds, notice: null, frequentLimit: settings.frequentLimit, ...(truncated ? { truncated } : {}) }
+    const trimmed = trimForPanel(projects, view ?? {}, wanted)
+    return { ...scan, projects: trimmed.projects, ...(trimmed.truncated ? { truncated: true } : {}) }
   })
 
   orca.panels.handle('runner.state', async () => {
@@ -324,9 +211,9 @@ const activate = (orca: OrcaWorkerApi): void => {
   })
 
   orca.panels.handle('gradle.refresh', async ({ buildId }) => {
-    const build = builds.get(buildId)
-    if (!build) throw new Error('This Gradle build is no longer in the workspace. Refresh the panel.')
-    listTasks(build, await readSettings(orca))
+    const build = scanner.build(buildId)
+    const settings = await readSettings(orca)
+    lists.request(build, gradleTasksCommand(programFor(build.wrapperDir, settings), isWindows(), settings.extraArgs))
     return { listing: true }
   })
 
@@ -337,6 +224,11 @@ const activate = (orca: OrcaWorkerApi): void => {
     })
     return { removed: true }
   })
+}
+
+/** Versions before 0.5 kept task lists in orca.storage: megabytes that saving a single pin wrote again. */
+const dropStoredTaskLists = async (orca: OrcaWorkerApi): Promise<void> => {
+  for (const key of await orca.storage.keys()) if (key.startsWith('gradleTasks:')) await orca.storage.delete(key)
 }
 
 /** Orca waits up to 2 seconds for this before it stops the worker. */

@@ -122,6 +122,9 @@ const buildStatus = (build: GradleBuildInfo): string => {
   if (build.error) {
     return `<div class="c-build_status is-danger"><strong>Gradle could not list the tasks.</strong> ${build.listedAt ? 'Showing the last list.' : 'Showing tasks from the build files.'}<pre>${esc(build.error)}</pre></div>`
   }
+  if (build.tasks === 'files') {
+    return `<div class="c-build_status">Basic tasks, read from the build files. <button class="c-link_btn" data-action="gradle-refresh" data-build="${esc(build.id)}" title="Runs this build's Gradle: only do it for code you trust.">List all tasks</button></div>`
+  }
   if (build.stale) return `<div class="c-build_status">The build files changed: tasks may be out of date. Click ↻ to ask Gradle again.</div>`
   return ''
 }
@@ -160,7 +163,7 @@ const gradleBuild = (state: PanelState, build: GradleBuildInfo, nodes: ScriptPro
         <span class="c-group_desc">${esc(status || 'gradle')}</span>
         <span class="c-group_actions">
           ${headButton('terminal', 'custom-open', `Run a command in ${build.name}…`, `data-project="${esc(wide.path)}"`)}
-          ${build.tasks === 'loading' ? '' : headButton('refresh', 'gradle-refresh', 'Ask Gradle for every task again', buildData)}
+          ${build.tasks === 'loading' || build.tasks === 'files' ? '' : headButton('refresh', 'gradle-refresh', 'Ask Gradle for every task again', buildData)}
         </span>
         <span class="c-group_count" title="${esc(`${build.moduleCount} modules`)}">${count}</span>
       </div>

@@ -7,7 +7,13 @@ declare module 'node:fs' {
   export function mkdirSync(path: string, options: { recursive: true; mode?: number }): void
   export function rmSync(path: string, options: { force: true; recursive?: true }): void
   export function writeFileSync(path: string, text: string): void
+  export function renameSync(from: string, to: string): void
+  export function existsSync(path: string): boolean
   export function utimesSync(path: string, accessed: Date, modified: Date): void
+}
+
+declare module 'node:crypto' {
+  export function createHash(algorithm: 'sha256'): { update(text: string): { digest(encoding: 'hex'): string } }
 }
 
 declare module 'node:os' {

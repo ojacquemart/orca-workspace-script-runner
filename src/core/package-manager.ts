@@ -60,11 +60,19 @@ export const detectPackageManager = (
 export const shellQuote = (value: string): string =>
   /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`
 
-export const getRunCommand = (manager: PackageManager, script: string): string =>
-  manager === 'yarn' ? `yarn ${shellQuote(script)}` : `${manager} run ${shellQuote(script)}`
-
 /** Quotes a value for PowerShell: single quotes, with embedded ones doubled. */
 export const powershellQuote = (value: string): string => `'${value.replace(/'/g, "''")}'`
+
+/** Quotes one argument in the shell's own way, only when it needs it. */
+export const argQuote =
+  (shell: ShellSyntax) =>
+  (value: string): string => {
+    if (shell === 'posix') return shellQuote(value)
+    return /^[\w%+=:./-]+$/.test(value) ? value : powershellQuote(value)
+  }
+
+export const getRunCommand = (manager: PackageManager, script: string, shell: ShellSyntax = 'posix'): string =>
+  `${manager}${manager === 'yarn' ? '' : ' run'} ${argQuote(shell)(script)}`
 
 export const isShellSyntax = (value: unknown): value is ShellSyntax => value === 'posix' || value === 'powershell'
 
@@ -74,7 +82,7 @@ const inFolder = (path: string, run: string, shell: ShellSyntax): string =>
 
 /** The line typed into the new terminal: enter the project folder, then run the script. */
 export const buildTerminalCommand = (projectPath: string, manager: PackageManager, script: string, shell: ShellSyntax = 'posix'): string =>
-  inFolder(projectPath, getRunCommand(manager, script), shell)
+  inFolder(projectPath, getRunCommand(manager, script, shell), shell)
 
 /**
  * The Gradle program for a build: its wrapper, or a local installation. `path` is the "Local Gradle"

@@ -92,6 +92,7 @@ div.c-group_head:focus-visible { box-shadow: inset 0 0 0 1px var(--orca-ring); }
 .c-row_btn:hover { background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); color: var(--orca-foreground); }
 .c-row_btn.is-pinned { color: #e2c08d; }
 .c-row_btn.is-pinned svg path { fill: currentColor; }
+.c-build_status .c-link_btn { font-size: inherit; color: var(--orca-foreground); text-decoration: underline; }
 /* A pinned row keeps its star visible even when actions are hidden. */
 .c-row.is-pinned:not(:hover):not(:focus-within):not(.is-running) .c-row_actions { display: flex; }
 .c-row.is-pinned:not(:hover):not(:focus-within):not(.is-running) .c-row_btn:not(.is-pinned) { display: none; }

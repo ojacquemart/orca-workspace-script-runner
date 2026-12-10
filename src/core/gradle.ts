@@ -142,13 +142,14 @@ const OPTIONS_WITH_VALUE = new Set([
 /**
  * Gradle arguments for a row: `clean build` in `:app` becomes `:app:clean :app:build`. Options and
  * their values stay as typed: `-x test` excludes `test` everywhere, as on the command line.
+ * `quote` protects the prefixed words for the shell: module names come from the repository's files.
  */
-export const gradleArgs = (taskPrefix: string, script: string): string => {
+export const gradleArgs = (taskPrefix: string, script: string, quote: (word: string) => string = (word) => word): string => {
   const words = script.split(/\s+/).filter(Boolean)
   return words
     .map((word, i) => {
       const isValue = i > 0 && OPTIONS_WITH_VALUE.has(words[i - 1])
-      return !taskPrefix || isValue || word.startsWith('-') ? word : `${taskPrefix}${word.replace(/^:+/, '')}`
+      return !taskPrefix || isValue || word.startsWith('-') ? word : quote(`${taskPrefix}${word.replace(/^:+/, '')}`)
     })
     .join(' ')
 }

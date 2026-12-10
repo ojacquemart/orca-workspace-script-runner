@@ -48,7 +48,7 @@ export type ScriptProject = {
   taskCount?: number
 }
 
-/** Where a Gradle build's task list comes from. */
+/** Where a Gradle build's task list comes from; 'files' until the person asks Gradle for the first time. */
 export type GradleTaskSource = 'files' | 'loading' | 'gradle' | 'error'
 
 /** One Gradle build of the workspace; its nodes are the ScriptProjects whose gradle.buildId is `id`. */

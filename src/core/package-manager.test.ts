@@ -49,3 +49,10 @@ test('lists tasks with the same program and extra arguments', () => {
   assert.equal(gradleTasksCommand(own, false), 'C:/repo/PrimeBuild/gradlew tasks --all --console=plain -q')
   assert.equal(gradleTasksCommand(gradleProgram(null, 'local', '', false), true), 'gradle tasks --all --console=plain -q')
 })
+
+test('a script name cannot add commands to the line, in either shell', () => {
+  const name = "x'; calc; '"
+  assert.equal(getRunCommand('npm', name), String.raw`npm run 'x'\''; calc; '\'''`)
+  assert.equal(getRunCommand('npm', name, 'powershell'), "npm run 'x''; calc; '''")
+  assert.equal(getRunCommand('yarn', 'test:unit', 'powershell'), 'yarn test:unit')
+})

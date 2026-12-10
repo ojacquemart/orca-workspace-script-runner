@@ -1,4 +1,5 @@
 // Runs src/worker.ts's activate(orca) over a mock host.
+import { createHash } from 'node:crypto'
 import { rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
@@ -104,17 +105,30 @@ test('pins and clears usage', async () => {
   assert.deepEqual((await worker.request('usage.clear', {})).usage, [])
 })
 
-/** Saved task lists for every fixture build, so the tests never start Gradle. */
-const LISTED = (tasks: JsonValue = { '': [{ name: 'build', group: 'build', description: '' }] }) =>
-  Object.fromEntries(
-    ['shop', 'stray', 'tools'].flatMap((name) => [
-      [`gradleTasks:${GRADLE_ROOT}/${name}`, { fingerprint: 'old', listedAt: 1, error: null, chunks: 1 }],
-      [`gradleTasks:${GRADLE_ROOT}/${name}#0`, JSON.stringify(tasks)]
-    ])
-  ) as Record<string, JsonValue>
+/** What Gradle listed for every fixture build, saved as the plugin saves it. */
+const saveTaskLists = (): void => {
+  ensureDir(`${CACHE}/gradle`)
+  for (const name of ['shop', 'stray', 'tools']) {
+    const build = `${GRADLE_ROOT}/${name}`
+    const file = `${CACHE}/gradle/${createHash('sha256').update(build).digest('hex').slice(0, 32)}.json`
+    writeFileSync(file, JSON.stringify({ version: 1, build, fingerprint: 'old', listedAt: 1, error: null, tasks: { '': [{ name: 'build', group: 'build', description: '' }] } }))
+  }
+}
+
+test('never runs the Gradle of a build nobody asked about', async () => {
+  const old = { 'gradleTasks:/old/build': { chunks: 1 }, 'gradleTasks:/old/build#0': '{}', pins: ['k'] }
+  const host = workspaceHost('local', old, GRADLE_ROOT)
+  const worker = await mountWorker(main, { host })
+  const { builds } = await worker.request('scripts.scan', {})
+  assert.deepEqual(builds.map((build) => build.tasks), ['files', 'files', 'files'])
+  assert.ok(!worker.logs.some((line) => line.includes('listing Gradle tasks')))
+  await sleep(20)
+  assert.deepEqual(Object.keys(host.data().storage), ['pins'], 'task lists of older versions leave the storage')
+})
 
 test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', async () => {
-  const worker = await mountWorker(main, { host: workspaceHost('local', LISTED(), GRADLE_ROOT) })
+  saveTaskLists()
+  const worker = await mountWorker(main, { host: workspaceHost('local', {}, GRADLE_ROOT) })
   const { projects, builds } = await worker.request('scripts.scan', {})
   assert.deepEqual(builds.map((b) => [b.name, b.relPath, b.moduleCount, b.tasks, b.stale, b.wrapperDir !== null]), [
     ['shop', 'shop', 2, 'gradle', true, true],
@@ -125,7 +139,7 @@ test('scans Gradle builds: includeFlat modules, wrappers and saved task lists', 
 })
 
 test('runs a Gradle task from the build folder with the wrapper, then remembers typed commands', async () => {
-  const host = workspaceHost('local', LISTED(), GRADLE_ROOT, { shellSyntax: 'posix', gradleArgs: '--offline' })
+  const host = workspaceHost('local', {}, GRADLE_ROOT, { shellSyntax: 'posix', gradleArgs: '--offline' })
   const worker = await mountWorker(main, { host })
   const { projects } = await worker.request('scripts.scan', {})
   const app = projects.find((p) => p.name === ':app')!
@@ -141,7 +155,7 @@ test('runs a Gradle task from the build folder with the wrapper, then remembers 
 })
 
 test('uses the local installation when chosen', async () => {
-  const host = workspaceHost('local', LISTED(), GRADLE_ROOT, { gradleDistribution: 'local', shellSyntax: 'powershell' })
+  const host = workspaceHost('local', {}, GRADLE_ROOT, { gradleDistribution: 'local', shellSyntax: 'powershell' })
   const worker = await mountWorker(main, { host })
   const { projects } = await worker.request('scripts.scan', {})
   const shop = projects.find((p) => p.name === 'shop')!

@@ -97,6 +97,8 @@ test('Gradle builds: build-wide tasks shown, modules collapsed until opened or s
 test('Gradle builds: status, errors and the Run… box', () => {
   const failed = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], tasks: 'error' as const, error: 'Gradle failed <exit 1>' }] }
   assert.match(renderBody(state({ scan: failed })), /Gradle could not list the tasks[\s\S]*Gradle failed &lt;exit 1&gt;/)
+  const fresh = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], tasks: 'files' as const, listedAt: null }] }
+  assert.match(renderBody(state({ scan: fresh })), /data-action="gradle-refresh" data-build="\/repo\/shop"[^>]*>List all tasks</)
   const stale = { ...GRADLE_SCAN, builds: [{ ...GRADLE_SCAN.builds[0], stale: true }] }
   assert.match(renderBody(state({ scan: stale })), /tasks may be out of date/)
   assert.match(renderBody(state({ scan: GRADLE_SCAN, customFor: 'gradle:/repo/shop' })), /class="c-custom_input" data-project="gradle:\/repo\/shop"/)

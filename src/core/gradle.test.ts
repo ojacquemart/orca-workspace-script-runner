@@ -1,4 +1,5 @@
 import { assert, test } from 'orca/testing'
+import { argQuote } from './package-manager'
 import {
   buildNodes,
   declaredTasks,
@@ -172,4 +173,10 @@ test('rows from the build files carry no module count', () => {
   const [shop] = findGradleBuilds(memoryFs(WORKSPACE), '/ws', 2) as [GradleBuildDef]
   const wide = buildNodes(shop, shop.fileTasks, 'gradlew', {}, false)[0].scripts
   assert.equal(wide.find((s) => s.name === 'deployToTomcat')?.modules, undefined)
+})
+
+test('a module name from a settings file cannot add commands to the line', () => {
+  assert.equal(gradleArgs(':app:', 'clean build -x test', argQuote('posix')), ':app:clean :app:build -x test')
+  assert.equal(gradleArgs(':a; rm -rf ~:', 'build', argQuote('posix')), "':a; rm -rf ~:build'")
+  assert.equal(gradleArgs(":a'; del x:", 'build', argQuote('powershell')), "':a''; del x:build'")
 })
